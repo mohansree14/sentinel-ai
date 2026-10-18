@@ -33,7 +33,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
 cp .env.example .env
-docker compose up --build        # API on http://localhost:8000/health
+docker compose up --build        # live dashboard on http://localhost:8000
 ```
 
 Local development:
@@ -49,7 +49,7 @@ uv run ruff check . && uv run mypy src
 ## Roadmap
 
 - [x] Repo foundation: CI, Docker, typed config, tests
-- [ ] Week 1: log generator → Redis Streams → FastAPI WebSocket → live dashboard
+- [x] Week 1: log generator → Redis Streams → FastAPI WebSocket → live dashboard
 - [ ] Week 2: Isolation Forest anomaly detection + LangGraph triage agent
 - [ ] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
 - [ ] Week 4: eval harness (detection F1, RAG faithfulness, injection tests) with CI regression gate

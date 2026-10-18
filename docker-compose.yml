@@ -10,6 +10,15 @@ services:
       redis: { condition: service_healthy }
       db: { condition: service_healthy }
 
+  generator:
+    build: .
+    command: ["python", "-m", "sentinel.generator", "--rate", "5"]
+    healthcheck: { disable: true }  # image healthcheck targets the API
+    environment:
+      SENTINEL_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis: { condition: service_healthy }
+
   redis:
     image: redis:7.4-alpine
     ports: ["6379:6379"]

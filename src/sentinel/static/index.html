@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SentinelAI</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#262c36; --text:#e6edf3; --muted:#8b949e; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --panel:#fff; --line:#d0d7de; --text:#1f2328; --muted:#59636e; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:12px; padding:16px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; }
+  #conn { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--line); }
+  #conn.live { background:var(--ok); color:#000; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; padding:16px; }
+  .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .stat b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .wrap { padding:0 16px 16px; overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); font:12px ui-monospace, monospace; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--panel); }
+  td.path { max-width:320px; overflow:hidden; text-overflow:ellipsis; }
+  tr.attack td { background:color-mix(in srgb, var(--bad) 12%, transparent); }
+  .tag { padding:1px 6px; border-radius:4px; background:var(--line); }
+  tr.attack .tag { background:var(--bad); color:#fff; }
+  .s4 { color:var(--warn); } .s5 { color:var(--bad); }
+</style>
+</head>
+<body>
+<header><h1>SentinelAI</h1><span id="conn">connecting…</span></header>
+<section class="stats">
+  <div class="stat"><b id="rate">0</b><span>events / sec</span></div>
+  <div class="stat"><b id="total">0</b><span>events seen</span></div>
+  <div class="stat"><b id="attacks">0</b><span>attack events (ground truth)</span></div>
+  <div class="stat"><b id="ips">0</b><span>attacking IPs</span></div>
+</section>
+<div class="wrap">
+  <table>
+    <thead><tr><th>time</th><th>ip</th><th>method</th><th>path</th><th>status</th><th>user</th><th>ms</th><th>label</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+<script>
+const MAX_ROWS = 200;
+const $ = (id) => document.getElementById(id);
+let total = 0, attacks = 0, window1s = 0;
+const badIps = new Set();
+
+function cell(text, cls) {
+  const td = document.createElement("td");
+  td.textContent = text ?? "";
+  if (cls) td.className = cls;
+  return td;
+}
+
+function add(e) {
+  total++; window1s++;
+  const tr = document.createElement("tr");
+  if (e.label !== "normal") { tr.className = "attack"; attacks++; badIps.add(e.source_ip); }
+  const label = cell(""); const tag = document.createElement("span");
+  tag.className = "tag"; tag.textContent = e.label; label.append(tag);
+  tr.append(
+    cell(new Date(e.ts).toLocaleTimeString()), cell(e.source_ip), cell(e.method),
+    cell(e.path, "path"), cell(e.status, "s" + String(e.status)[0]), cell(e.user),
+    cell(e.latency_ms), label,
+  );
+  const rows = $("rows");
+  rows.prepend(tr);
+  while (rows.children.length > MAX_ROWS) rows.lastChild.remove();
+}
+
+setInterval(() => {
+  $("rate").textContent = window1s; window1s = 0;
+  $("total").textContent = total; $("attacks").textContent = attacks; $("ips").textContent = badIps.size;
+}, 1000);
+
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/logs`);
+  ws.onopen = () => { $("conn").textContent = "live"; $("conn").className = "live"; };
+  ws.onmessage = (m) => add(JSON.parse(m.data));
+  ws.onclose = () => { $("conn").textContent = "reconnecting…"; $("conn").className = ""; setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

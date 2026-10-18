@@ -10,6 +10,7 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",
+    "redis>=5.2",
 ]
 
 [dependency-groups]
@@ -20,6 +21,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "pre-commit>=4.0",
+    "fakeredis>=2.26",
 ]
 
 [build-system]
@@ -36,6 +38,9 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "S", "N"]
 ignore = ["S101"] # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S311"]
 
 [tool.mypy]
 strict = true
