@@ -1,0 +1,33 @@
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    env_file: .env
+    environment:
+      SENTINEL_REDIS_URL: redis://redis:6379/0
+      SENTINEL_DATABASE_URL: postgresql://sentinel:sentinel@db:5432/sentinel
+    depends_on:
+      redis: { condition: service_healthy }
+      db: { condition: service_healthy }
+
+  redis:
+    image: redis:7.4-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+
+  db:
+    image: pgvector/pgvector:pg17
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+      POSTGRES_DB: sentinel
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+
+volumes:
+  pgdata:
