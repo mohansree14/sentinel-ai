@@ -1,6 +1,16 @@
+x-worker: &worker
+  image: sentinel-ai
+  healthcheck: { disable: true }  # image healthcheck targets the API
+  env_file: .env
+  environment:
+    SENTINEL_REDIS_URL: redis://redis:6379/0
+  depends_on:
+    redis: { condition: service_healthy }
+
 services:
   api:
     build: .
+    image: sentinel-ai
     ports: ["8000:8000"]
     env_file: .env
     environment:
@@ -11,13 +21,16 @@ services:
       db: { condition: service_healthy }
 
   generator:
-    build: .
+    <<: *worker
     command: ["python", "-m", "sentinel.generator", "--rate", "5"]
-    healthcheck: { disable: true }  # image healthcheck targets the API
-    environment:
-      SENTINEL_REDIS_URL: redis://redis:6379/0
-    depends_on:
-      redis: { condition: service_healthy }
+
+  detector:
+    <<: *worker
+    command: ["python", "-m", "sentinel.detector"]
+
+  agent:
+    <<: *worker
+    command: ["python", "-m", "sentinel.agent"]
 
   redis:
     image: redis:7.4-alpine

@@ -11,7 +11,7 @@ import redis
 
 from sentinel.config import get_settings
 from sentinel.models import LogEvent
-from sentinel.stream import STREAM, STREAM_MAXLEN
+from sentinel.stream import LOGS, STREAM_MAXLEN
 
 USERS = ["alice", "bob", "carol", "dave", "erin"]
 PATHS = ["/", "/products", "/products/42", "/cart", "/checkout", "/api/orders", "/login"]
@@ -23,7 +23,7 @@ AGENTS = [
 SQLI = ["/products?id=1' OR '1'='1", "/search?q=1;DROP TABLE users--", "/login?u=admin'--"]
 SCAN_PATHS = ["admin", "wp-login.php", ".env", "phpmyadmin", ".git/config", "actuator"]
 TRAVERSAL = ["/static/../../etc/passwd", "/download?f=..%2F..%2Fwindows%2Fwin.ini"]
-ATTACK_RATE = 0.05  # ponytail: fixed mix; make scenario-driven when evals need specific ratios
+ATTACK_RATE = 0.02  # ponytail: fixed mix; make scenario-driven when evals need specific ratios
 
 
 def _ip(rng: random.Random) -> str:
@@ -32,7 +32,7 @@ def _ip(rng: random.Random) -> str:
     )
 
 
-def _normal(rng: random.Random) -> LogEvent:
+def normal_event(rng: random.Random) -> LogEvent:
     path = rng.choice(PATHS)
     login = path == "/login"
     return LogEvent(
@@ -93,7 +93,7 @@ def _attack(rng: random.Random) -> list[LogEvent]:
 
 def next_events(rng: random.Random) -> list[LogEvent]:
     """One tick of traffic: a single normal event, or a burst for one attack."""
-    return _attack(rng) if rng.random() < ATTACK_RATE else [_normal(rng)]
+    return _attack(rng) if rng.random() < ATTACK_RATE else [normal_event(rng)]
 
 
 def main() -> None:
@@ -104,12 +104,10 @@ def main() -> None:
 
     rng = random.Random(args.seed)  # noqa: S311 - simulation, not crypto
     r = redis.Redis.from_url(get_settings().redis_url)
-    print(f"generating {args.rate}/s into stream '{STREAM}'")
+    print(f"generating {args.rate}/s into stream '{LOGS}'")
     while True:
         for event in next_events(rng):
-            r.xadd(
-                STREAM, {"data": event.model_dump_json()}, maxlen=STREAM_MAXLEN, approximate=True
-            )
+            r.xadd(LOGS, {"data": event.model_dump_json()}, maxlen=STREAM_MAXLEN, approximate=True)
         time.sleep(1 / args.rate)
 
 

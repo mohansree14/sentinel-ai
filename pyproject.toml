@@ -11,6 +11,9 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",
     "redis>=5.2",
+    "scikit-learn>=1.5",
+    "langgraph>=0.2",
+    "langchain-anthropic>=0.3",
 ]
 
 [dependency-groups]
@@ -46,6 +49,10 @@ ignore = ["S101"] # assert is fine in tests
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["sklearn.*", "joblib"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 
 from sentinel import __version__
 from sentinel.config import get_settings
-from sentinel.stream import STREAM
+from sentinel.stream import STREAMS
 
 DASHBOARD = Path(__file__).parent / "static" / "index.html"
 
@@ -34,22 +34,30 @@ def dashboard() -> FileResponse:
     return FileResponse(DASHBOARD)
 
 
-@app.websocket("/ws/logs")
-async def ws_logs(ws: WebSocket, last_id: str = "$") -> None:
-    """Push new stream entries to the client. `last_id=0` replays from the start."""
+@app.websocket("/ws")
+async def ws_streams(ws: WebSocket, streams: str = ",".join(STREAMS), replay: bool = False) -> None:
+    """Push entries from the requested streams as {"stream": name, "data": {...}}.
+
+    `replay=true` starts from the beginning of each stream instead of only new entries.
+    """
+    names = streams.split(",")
     await ws.accept()
+    if not set(names) <= set(STREAMS):
+        await ws.close(code=1008, reason=f"streams must be a subset of {STREAMS}")
+        return
     r: aioredis.Redis = ws.app.state.redis
-    last: str | bytes = last_id
+    last: dict[str, str | bytes] = dict.fromkeys(names, "0" if replay else "$")
     try:
         while True:
             # redis-py types xread loosely; shape is [(stream, [(id, {field: value})])]
             resp = cast(
                 list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
-                await r.xread({STREAM: last}, block=1000, count=200),
+                await r.xread(last, block=1000, count=200),  # type: ignore[arg-type]
             )
-            for _stream, entries in resp:
+            for stream, entries in resp:
+                name = stream.decode()
                 for entry_id, fields in entries:
-                    await ws.send_text(fields[b"data"].decode())
-                    last = entry_id
+                    await ws.send_text(f'{{"stream":"{name}","data":{fields[b"data"].decode()}}}')
+                    last[name] = entry_id
     except WebSocketDisconnect:
         pass

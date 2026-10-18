@@ -7,6 +7,8 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
+# Bake a reproducible (seeded) model into the image; prints held-out metrics in build logs.
+RUN .venv/bin/python -m sentinel.detector --train
 
 FROM python:3.12-slim
 RUN useradd --create-home app

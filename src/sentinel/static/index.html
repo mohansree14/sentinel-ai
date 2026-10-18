@@ -5,27 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SentinelAI</title>
 <style>
-  :root { --bg:#0e1116; --panel:#161b22; --line:#262c36; --text:#e6edf3; --muted:#8b949e; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  :root { --bg:#0e1116; --panel:#161b22; --line:#262c36; --text:#e6edf3; --muted:#8b949e; --ok:#3fb950; --bad:#f85149; --warn:#d29922; --info:#58a6ff; }
   @media (prefers-color-scheme: light) { :root { --bg:#f6f8fa; --panel:#fff; --line:#d0d7de; --text:#1f2328; --muted:#59636e; } }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--text); }
   header { display:flex; align-items:center; gap:12px; padding:16px; border-bottom:1px solid var(--line); }
   h1 { font-size:18px; margin:0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 8px; }
   #conn { font-size:12px; padding:2px 8px; border-radius:99px; background:var(--line); }
   #conn.live { background:var(--ok); color:#000; }
   .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; padding:16px; }
   .stat { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
   .stat b { display:block; font-size:24px; font-variant-numeric:tabular-nums; }
   .stat span { color:var(--muted); font-size:12px; }
-  .wrap { padding:0 16px 16px; overflow-x:auto; }
+  main { display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:16px; padding:0 16px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } #alerts-col { order:-1; } }
+  .wrap { overflow-x:auto; max-height:70vh; }
   table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); font:12px ui-monospace, monospace; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
   th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--panel); }
   td.path { max-width:320px; overflow:hidden; text-overflow:ellipsis; }
   tr.attack td { background:color-mix(in srgb, var(--bad) 12%, transparent); }
-  .tag { padding:1px 6px; border-radius:4px; background:var(--line); }
+  .tag { padding:1px 6px; border-radius:4px; background:var(--line); font-size:11px; }
   tr.attack .tag { background:var(--bad); color:#fff; }
   .s4 { color:var(--warn); } .s5 { color:var(--bad); }
+  #alerts { display:flex; flex-direction:column; gap:8px; max-height:70vh; overflow-y:auto; }
+  .card { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--muted); border-radius:8px; padding:10px 12px; }
+  .card .top { display:flex; justify-content:space-between; gap:8px; font:12px ui-monospace, monospace; }
+  .card p { margin:6px 0 0; font-size:13px; }
+  .card .meta { color:var(--muted); font-size:11px; margin-top:6px; }
+  .card.pending p { color:var(--muted); font-style:italic; }
+  .sev-critical, .sev-high { border-left-color:var(--bad); }
+  .sev-medium { border-left-color:var(--warn); }
+  .sev-low { border-left-color:var(--info); }
+  .action { font-weight:600; }
+  .empty { color:var(--muted); font-size:13px; }
 </style>
 </head>
 <body>
@@ -34,52 +48,94 @@
   <div class="stat"><b id="rate">0</b><span>events / sec</span></div>
   <div class="stat"><b id="total">0</b><span>events seen</span></div>
   <div class="stat"><b id="attacks">0</b><span>attack events (ground truth)</span></div>
-  <div class="stat"><b id="ips">0</b><span>attacking IPs</span></div>
+  <div class="stat"><b id="nalerts">0</b><span>detector alerts</span></div>
+  <div class="stat"><b id="ntriaged">0</b><span>triaged by agent</span></div>
 </section>
-<div class="wrap">
-  <table>
-    <thead><tr><th>time</th><th>ip</th><th>method</th><th>path</th><th>status</th><th>user</th><th>ms</th><th>label</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-</div>
+<main>
+  <section>
+    <h2>Live logs</h2>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>time</th><th>ip</th><th>method</th><th>path</th><th>status</th><th>user</th><th>ms</th><th>label</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="alerts-col">
+    <h2>Alerts</h2>
+    <div id="alerts"><div class="empty" id="no-alerts">No alerts yet.</div></div>
+  </section>
+</main>
 <script>
-const MAX_ROWS = 200;
+const MAX_ROWS = 200, MAX_ALERTS = 50;
 const $ = (id) => document.getElementById(id);
-let total = 0, attacks = 0, window1s = 0;
-const badIps = new Set();
+const n = { total: 0, attacks: 0, alerts: 0, triaged: 0, sec: 0 };
+const cards = new Map();
 
-function cell(text, cls) {
-  const td = document.createElement("td");
-  td.textContent = text ?? "";
-  if (cls) td.className = cls;
-  return td;
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
 }
 
-function add(e) {
-  total++; window1s++;
-  const tr = document.createElement("tr");
-  if (e.label !== "normal") { tr.className = "attack"; attacks++; badIps.add(e.source_ip); }
-  const label = cell(""); const tag = document.createElement("span");
-  tag.className = "tag"; tag.textContent = e.label; label.append(tag);
+function onLog(e) {
+  n.total++; n.sec++;
+  const tr = el("tr");
+  if (e.label !== "normal") { tr.className = "attack"; n.attacks++; }
+  const label = el("td"); label.append(el("span", e.label, "tag"));
   tr.append(
-    cell(new Date(e.ts).toLocaleTimeString()), cell(e.source_ip), cell(e.method),
-    cell(e.path, "path"), cell(e.status, "s" + String(e.status)[0]), cell(e.user),
-    cell(e.latency_ms), label,
+    el("td", new Date(e.ts).toLocaleTimeString()), el("td", e.source_ip), el("td", e.method),
+    el("td", e.path, "path"), el("td", e.status, "s" + String(e.status)[0]), el("td", e.user),
+    el("td", e.latency_ms), label,
   );
   const rows = $("rows");
   rows.prepend(tr);
   while (rows.children.length > MAX_ROWS) rows.lastChild.remove();
 }
 
+function onAlert(a) {
+  n.alerts++;
+  $("no-alerts")?.remove();
+  const card = el("div", null, "card pending");
+  const top = el("div", null, "top");
+  top.append(el("span", a.event.source_ip), el("span", `score ${a.score.toFixed(2)}`));
+  card.append(top, el("p", `${a.event.method} ${a.event.path} → ${a.event.status} · awaiting agent…`));
+  card.append(el("div", new Date(a.event.ts).toLocaleTimeString(), "meta"));
+  cards.set(a.id, card);
+  const list = $("alerts");
+  list.prepend(card);
+  while (list.children.length > MAX_ALERTS) list.lastChild.remove();
+}
+
+function onTriaged(t) {
+  n.triaged++;
+  const card = cards.get(t.alert_id);
+  if (!card) return;
+  card.className = `card sev-${t.triage.severity}`;
+  const top = el("div", null, "top");
+  top.append(el("span", t.source_ip), el("span", `${t.triage.attack_type} · ${t.triage.severity}`, "tag"));
+  const body = [top, el("p", t.triage.explanation)];
+  if (t.recommendation) {
+    const p = el("p"); p.append(el("span", t.recommendation.action, "action"), ` · ${t.recommendation.rationale}`);
+    body.push(p);
+  }
+  body.push(el("div", `${t.model} · ${t.latency_ms} ms`, "meta"));
+  card.replaceChildren(...body);
+}
+
+const handlers = { logs: onLog, alerts: onAlert, triaged: onTriaged };
+
 setInterval(() => {
-  $("rate").textContent = window1s; window1s = 0;
-  $("total").textContent = total; $("attacks").textContent = attacks; $("ips").textContent = badIps.size;
+  $("rate").textContent = n.sec; n.sec = 0;
+  $("total").textContent = n.total; $("attacks").textContent = n.attacks;
+  $("nalerts").textContent = n.alerts; $("ntriaged").textContent = n.triaged;
 }, 1000);
 
 function connect() {
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/logs`);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.onopen = () => { $("conn").textContent = "live"; $("conn").className = "live"; };
-  ws.onmessage = (m) => add(JSON.parse(m.data));
+  ws.onmessage = (m) => { const { stream, data } = JSON.parse(m.data); handlers[stream]?.(data); };
   ws.onclose = () => { $("conn").textContent = "reconnecting…"; $("conn").className = ""; setTimeout(connect, 2000); };
 }
 connect();

@@ -1,9 +1,15 @@
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
 Label = Literal["normal", "brute_force", "sql_injection", "path_traversal", "port_scan"]
+AttackType = Literal[
+    "brute_force", "sql_injection", "path_traversal", "port_scan", "benign", "other"
+]
+Severity = Literal["low", "medium", "high", "critical"]
+Action = Literal["block_ip", "rate_limit", "monitor", "none"]
 
 
 class LogEvent(BaseModel):
@@ -22,3 +28,34 @@ class LogEvent(BaseModel):
     user_agent: str
     latency_ms: int
     label: Label = "normal"
+
+
+class Alert(BaseModel):
+    """Raised by the detector for an anomalous event."""
+
+    id: str = Field(default_factory=lambda: uuid4().hex[:12])
+    score: float
+    event: LogEvent
+    features: dict[str, float]
+
+
+class Triage(BaseModel):
+    """LLM verdict on an alert."""
+
+    attack_type: AttackType
+    severity: Severity
+    explanation: str = Field(description="2-3 sentences for an on-call engineer, citing evidence")
+
+
+class Recommendation(BaseModel):
+    action: Action
+    rationale: str = Field(description="One sentence")
+
+
+class TriagedAlert(BaseModel):
+    alert_id: str
+    source_ip: str
+    triage: Triage
+    recommendation: Recommendation | None
+    model: str
+    latency_ms: int

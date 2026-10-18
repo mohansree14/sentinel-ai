@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     redis_url: str = "redis://localhost:6379/0"
     database_url: str = "postgresql://sentinel:sentinel@localhost:5432/sentinel"
+    anomaly_model_path: Path = Path("artifacts/anomaly.joblib")
+    anthropic_model: str = "claude-haiku-5-5"
 
 
 @lru_cache

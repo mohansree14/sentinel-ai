@@ -1,10 +1,13 @@
+import json
+
 import fakeredis
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from sentinel import api
 from sentinel.models import LogEvent
-from sentinel.stream import STREAM
+from sentinel.stream import LOGS
 
 
 @pytest.fixture
@@ -44,9 +47,22 @@ def test_ws_streams_events(server: fakeredis.FakeServer) -> None:
         for i in range(3)
     ]
     for e in sent:
-        sync.xadd(STREAM, {"data": e.model_dump_json()})
+        sync.xadd(LOGS, {"data": e.model_dump_json()})
 
-    with TestClient(api.app) as client, client.websocket_connect("/ws/logs?last_id=0") as ws:
-        got = [LogEvent.model_validate_json(ws.receive_text()) for _ in sent]
+    with TestClient(api.app) as client, client.websocket_connect("/ws?replay=true") as ws:
+        msgs = [json.loads(ws.receive_text()) for _ in sent]
+
+    assert {m["stream"] for m in msgs} == {"logs"}
+    got = [LogEvent.model_validate(m["data"]) for m in msgs]
 
     assert [e.source_ip for e in got] == [e.source_ip for e in sent]
+
+
+def test_ws_rejects_unknown_stream(server: fakeredis.FakeServer) -> None:
+    with (
+        TestClient(api.app) as client,
+        client.websocket_connect("/ws?streams=secrets") as ws,
+        pytest.raises(WebSocketDisconnect) as exc,
+    ):
+        ws.receive_text()
+    assert exc.value.code == 1008
