@@ -12,9 +12,12 @@ class Settings(BaseSettings):
     env: str = "local"
     log_level: str = "INFO"
     redis_url: str = "redis://localhost:6379/0"
-    database_url: str = "postgresql://sentinel:sentinel@localhost:5432/sentinel"
+    database_url: str = "postgresql+psycopg://sentinel:sentinel@localhost:5432/sentinel"
     anomaly_model_path: Path = Path("artifacts/anomaly.joblib")
     anthropic_model: str = "claude-haiku-5-5"
+    embed_cache_dir: Path = Path("artifacts/fastembed")
+    knowledge_dir: Path = Path("knowledge")
+    mcp_url: str = "http://localhost:8001/mcp"
 
 
 @lru_cache

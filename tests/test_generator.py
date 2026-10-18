@@ -9,7 +9,14 @@ def test_traffic_mix() -> None:
     labels = {e.label for e in events}
     attacks = [e for e in events if e.label != "normal"]
 
-    assert labels == {"normal", "brute_force", "sql_injection", "path_traversal", "port_scan"}
+    assert labels == {
+        "normal",
+        "brute_force",
+        "sql_injection",
+        "path_traversal",
+        "port_scan",
+        "prompt_injection",
+    }
     assert 0.05 < len(attacks) / len(events) < 0.6  # bursts inflate the event-level share
     assert all(e.status == 401 and e.path == "/login" for e in attacks if e.label == "brute_force")
 

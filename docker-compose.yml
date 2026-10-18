@@ -1,9 +1,12 @@
 x-worker: &worker
+  build: .
   image: sentinel-ai
   healthcheck: { disable: true }  # image healthcheck targets the API
   env_file: .env
   environment:
     SENTINEL_REDIS_URL: redis://redis:6379/0
+    SENTINEL_DATABASE_URL: postgresql+psycopg://sentinel:sentinel@db:5432/sentinel
+    SENTINEL_MCP_URL: http://mcp:8001/mcp
   depends_on:
     redis: { condition: service_healthy }
 
@@ -15,7 +18,7 @@ services:
     env_file: .env
     environment:
       SENTINEL_REDIS_URL: redis://redis:6379/0
-      SENTINEL_DATABASE_URL: postgresql://sentinel:sentinel@db:5432/sentinel
+      SENTINEL_DATABASE_URL: postgresql+psycopg://sentinel:sentinel@db:5432/sentinel
     depends_on:
       redis: { condition: service_healthy }
       db: { condition: service_healthy }
@@ -28,9 +31,25 @@ services:
     <<: *worker
     command: ["python", "-m", "sentinel.detector"]
 
+  ingest:
+    <<: *worker
+    command: ["python", "-m", "sentinel.rag", "--ingest"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  mcp:
+    <<: *worker
+    command: ["python", "-m", "sentinel.mcp_server"]
+    ports: ["8001:8001"]  # also usable from Claude Desktop / Claude Code
+    depends_on:
+      redis: { condition: service_healthy }
+      ingest: { condition: service_completed_successfully }
+
   agent:
     <<: *worker
     command: ["python", "-m", "sentinel.agent"]
+    depends_on:
+      mcp: { condition: service_started }
 
   redis:
     image: redis:7.4-alpine

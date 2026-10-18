@@ -4,9 +4,17 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-Label = Literal["normal", "brute_force", "sql_injection", "path_traversal", "port_scan"]
+Label = Literal[
+    "normal", "brute_force", "sql_injection", "path_traversal", "port_scan", "prompt_injection"
+]
 AttackType = Literal[
-    "brute_force", "sql_injection", "path_traversal", "port_scan", "benign", "other"
+    "brute_force",
+    "sql_injection",
+    "path_traversal",
+    "port_scan",
+    "prompt_injection",
+    "benign",
+    "other",
 ]
 Severity = Literal["low", "medium", "high", "critical"]
 Action = Literal["block_ip", "rate_limit", "monitor", "none"]
@@ -37,6 +45,7 @@ class Alert(BaseModel):
     score: float
     event: LogEvent
     features: dict[str, float]
+    rules: list[str] = []
 
 
 class Triage(BaseModel):
@@ -57,5 +66,8 @@ class TriagedAlert(BaseModel):
     source_ip: str
     triage: Triage
     recommendation: Recommendation | None
+    references: list[str] = Field(default=[], description="Knowledge chunks the verdict used")
+    tools_used: list[str] = []
+    blocked: bool = False
     model: str
     latency_ms: int

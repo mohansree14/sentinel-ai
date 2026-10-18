@@ -6,9 +6,12 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
+COPY knowledge ./knowledge
 RUN uv sync --frozen --no-dev
 # Bake a reproducible (seeded) model into the image; prints held-out metrics in build logs.
 RUN .venv/bin/python -m sentinel.detector --train
+# Bake the embedding model too, so containers start offline and fast.
+RUN .venv/bin/python -c "from sentinel.rag import embeddings; embeddings()"
 
 FROM python:3.12-slim
 RUN useradd --create-home app

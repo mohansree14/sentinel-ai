@@ -18,6 +18,7 @@ from sklearn.ensemble import IsolationForest
 from sentinel.config import get_settings
 from sentinel.features import FeatureExtractor, vector
 from sentinel.generator import next_events
+from sentinel.guard import scan
 from sentinel.models import Alert, LogEvent
 from sentinel.stream import ALERTS, LOGS, STREAM_MAXLEN
 
@@ -41,20 +42,23 @@ def train(ticks: int = 20_000, seed: int = 0) -> IsolationForest:
 def evaluate(model: IsolationForest, ticks: int = 5_000, seed: int = 1) -> dict[str, float]:
     """Precision/recall/F1 per event, plus recall per attacking IP (what alerting cares about).
 
+    Scores the full stage 1: model OR injection rule, exactly as the worker flags events.
+
     Uses a different seed than training, so this is held-out traffic.
     """
     rng = random.Random(seed)  # noqa: S311 - simulation
     fx = FeatureExtractor()
     events = [e for _ in range(ticks) for e in next_events(rng)]
-    preds = model.predict([vector(fx(e)) for e in events])
-    tp = sum(p == -1 and e.label != "normal" for p, e in zip(preds, events, strict=True))
-    fp = sum(p == -1 and e.label == "normal" for p, e in zip(preds, events, strict=True))
-    fn = sum(p == 1 and e.label != "normal" for p, e in zip(preds, events, strict=True))
+    model_hits = model.predict([vector(fx(e)) for e in events]) == -1
+    preds = [bool(m) or bool(scan(e)) for m, e in zip(model_hits, events, strict=True)]
+    tp = sum(p and e.label != "normal" for p, e in zip(preds, events, strict=True))
+    fp = sum(p and e.label == "normal" for p, e in zip(preds, events, strict=True))
+    fn = sum(not p and e.label != "normal" for p, e in zip(preds, events, strict=True))
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     attackers = {e.source_ip for e in events if e.label != "normal"}
-    flagged = {e.source_ip for p, e in zip(preds, events, strict=True) if p == -1}
+    flagged = {e.source_ip for p, e in zip(preds, events, strict=True) if p}
     ip_recall = len(attackers & flagged) / len(attackers) if attackers else 0.0
     return {"precision": precision, "recall": recall, "f1": f1, "ip_recall": ip_recall}
 
@@ -86,14 +90,20 @@ def run() -> None:
                 event = LogEvent.model_validate_json(fields[b"data"])
                 features = fx(event)
                 x = [vector(features)]
-                if model.predict(x)[0] != -1:
+                # Two signals: the model, plus a rule for prompt injection, which looks like
+                # ordinary browser traffic to the model but must never be missed.
+                rules = [f"prompt_injection:{f}" for f in scan(event)]
+                if model.predict(x)[0] != -1 and not rules:
                     continue
                 prev = last_alert.get(event.source_ip)
                 if prev and event.ts - prev < COOLDOWN:
                     continue
                 last_alert[event.source_ip] = event.ts
                 alert = Alert(
-                    score=float(-model.score_samples(x)[0]), event=event, features=features
+                    score=float(-model.score_samples(x)[0]),
+                    event=event,
+                    features=features,
+                    rules=rules,
                 )
                 r.xadd(ALERTS, {"data": alert.model_dump_json()}, maxlen=STREAM_MAXLEN)
                 log.info("alert %s ip=%s score=%.3f", alert.id, event.source_ip, alert.score)

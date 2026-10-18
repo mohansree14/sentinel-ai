@@ -39,6 +39,7 @@
   .sev-medium { border-left-color:var(--warn); }
   .sev-low { border-left-color:var(--info); }
   .action { font-weight:600; }
+  .tag.blocked { background:var(--bad); color:#fff; }
   .empty { color:var(--muted); font-size:13px; }
 </style>
 </head>
@@ -120,6 +121,9 @@ function onTriaged(t) {
     const p = el("p"); p.append(el("span", t.recommendation.action, "action"), ` · ${t.recommendation.rationale}`);
     body.push(p);
   }
+  if (t.blocked) top.append(el("span", "BLOCKED", "tag blocked"));
+  if (t.tools_used.length) body.push(el("div", `tools: ${t.tools_used.join(", ")}`, "meta"));
+  if (t.references.length) body.push(el("div", `refs: ${t.references.join(", ")}`, "meta"));
   body.push(el("div", `${t.model} · ${t.latency_ms} ms`, "meta"));
   card.replaceChildren(...body);
 }
