@@ -6,6 +6,7 @@ from typing import cast
 import redis.asyncio as aioredis
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from prometheus_client import make_asgi_app
 
 from sentinel import __version__
 from sentinel.config import get_settings
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="SentinelAI", version=__version__, lifespan=lifespan)
+app.mount("/metrics", make_asgi_app())
 
 
 @app.get("/health")

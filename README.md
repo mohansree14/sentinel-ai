@@ -64,11 +64,12 @@ uv run ruff check . && uv run mypy src
 ## Roadmap
 
 - [x] Repo foundation: CI, Docker, typed config, tests
-- [x] Week 1: log generator â†’ Redis Streams â†’ FastAPI WebSocket â†’ live dashboard
+- [x] Week 1: log generator → Redis Streams → FastAPI WebSocket → live dashboard
 - [x] Week 2: Isolation Forest anomaly detection + LangGraph triage agent
 - [x] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
 - [x] Week 4: eval harness (detector, RAG retrieval, injection red-team, agent accuracy) with CI regression gate
-- [ ] Week 5: Kubernetes manifests (kind), AWS deploy (ECR/ECS/RDS), Prometheus + Grafana + Langfuse
+- [x] Week 5a: Prometheus + Grafana metrics, Langfuse tracing, Kubernetes manifests (kind)
+- [ ] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions
 
 ## Evaluation
 
@@ -93,6 +94,46 @@ What the evals changed: the guard flagged a customer review (`you are now my fav
 as an injection, which would have auto-blocked a real user. Free-text hits now go to a human
 instead ([ADR 0002](docs/adr/0002-agent-security.md)). Novel injections bypass the regex
 entirely, which is why fencing and least privilege exist; the agent suite measures whether they hold.
+
+## Monitoring
+
+`docker compose up` also starts Prometheus (http://localhost:9090) and Grafana
+(http://localhost:3000, dashboard **SentinelAI** is the home page). The detector and agent
+export metrics on `:9100`; the API exports process metrics at `/metrics/`.
+
+| Metric | Meaning |
+|---|---|
+| `sentinel_events_total` | Log events scored by the detector |
+| `sentinel_alerts_total{source}` | Alerts after throttling, by `model` or `rule` |
+| `sentinel_triaged_total{attack_type,severity,blocked}` | Agent verdicts |
+| `sentinel_triage_seconds` | Agent latency per alert (histogram: p50/p95 on the dashboard) |
+| `sentinel_llm_tokens_total{kind}` | Input/output tokens, i.e. cost |
+| `sentinel_alert_backlog{state}` | `lag` = not yet picked up, `pending` = picked up, never acked (failed) |
+
+**LLM tracing:** set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` in `.env`
+and every graph run (prompts, tool calls, structured outputs, tokens) is traced in
+[Langfuse](https://langfuse.com). Without the keys tracing is off.
+
+## Kubernetes (kind)
+
+Same image, plain manifests with kustomize in [`deploy/k8s`](deploy/k8s): probes, resource
+limits, non-root pods, a StatefulSet for Postgres, the RAG ingest as a Job, and 2 agent
+replicas sharing alerts through the Redis consumer group. The detector is pinned to one
+replica with `Recreate`, because its per-IP features live in memory.
+
+```bash
+docker build -t sentinel-ai:latest .
+kind create cluster --name sentinel
+kind load docker-image sentinel-ai:latest --name sentinel
+kubectl create namespace sentinel
+kubectl -n sentinel create secret generic anthropic --from-literal=ANTHROPIC_API_KEY=sk-ant-...
+kubectl apply -k deploy/k8s
+kubectl -n sentinel port-forward svc/api 8000:8000   # dashboard on http://localhost:8000
+kind delete cluster --name sentinel                  # teardown
+```
+
+Without the `anthropic` secret the agent pods wait in `CreateContainerConfigError`; everything
+else runs.
 
 ## License
 

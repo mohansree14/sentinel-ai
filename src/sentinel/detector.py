@@ -15,6 +15,7 @@ import joblib
 import redis
 from sklearn.ensemble import IsolationForest
 
+from sentinel import metrics
 from sentinel.config import get_settings
 from sentinel.features import FeatureExtractor, vector
 from sentinel.generator import next_events
@@ -115,6 +116,7 @@ def run() -> None:
     r = redis.Redis.from_url(settings.redis_url)
     fx = FeatureExtractor()
     last_alert: dict[str, datetime] = {}
+    metrics.serve()
     # ponytail: single consumer because features are per-IP stateful; shard by IP to scale out
     last_id: str | bytes = "$"
     log.info("detector listening on '%s'", LOGS)
@@ -126,8 +128,10 @@ def run() -> None:
         for _stream, entries in resp:
             last_id = entries[-1][0]
             events = [LogEvent.model_validate_json(f[b"data"]) for _, f in entries]
+            metrics.EVENTS.inc(len(events))
             for alert in throttle(alerts_for(model, events, fx), last_alert):
                 r.xadd(ALERTS, {"data": alert.model_dump_json()}, maxlen=STREAM_MAXLEN)
+                metrics.ALERTS.labels(source="rule" if alert.rules else "model").inc()
                 log.info("alert %s ip=%s score=%.3f", alert.id, alert.event.source_ip, alert.score)
 
 

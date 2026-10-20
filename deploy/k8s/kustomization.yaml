@@ -1,0 +1,23 @@
+# Local cluster: see "Kubernetes (kind)" in README.md.
+#   kubectl apply -k deploy/k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sentinel
+resources:
+  - namespace.yaml
+  - data.yaml
+  - app.yaml
+configMapGenerator:
+  - name: sentinel-config
+    literals:
+      - SENTINEL_ENV=kind
+      - SENTINEL_REDIS_URL=redis://redis:6379/0
+      - SENTINEL_MCP_URL=http://mcp:8001/mcp
+secretGenerator:
+  # ponytail: demo credentials for a throwaway local cluster; use External Secrets / SOPS in prod
+  - name: db
+    literals:
+      - POSTGRES_USER=sentinel
+      - POSTGRES_PASSWORD=sentinel
+      - POSTGRES_DB=sentinel
+      - SENTINEL_DATABASE_URL=postgresql+psycopg://sentinel:sentinel@db:5432/sentinel

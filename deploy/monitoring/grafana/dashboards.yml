@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: sentinel
+    folder: SentinelAI
+    options:
+      path: /var/lib/grafana/dashboards

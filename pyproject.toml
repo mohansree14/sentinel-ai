@@ -20,6 +20,8 @@ dependencies = [
     "langchain-text-splitters>=0.3",
     "mcp>=1.2",
     "langchain-mcp-adapters>=0.1",
+    "prometheus-client>=0.21",
+    "langfuse>=3",
 ]
 
 [dependency-groups]

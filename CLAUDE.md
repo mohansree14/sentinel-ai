@@ -27,6 +27,9 @@ agent <-> mcp_server (FastMCP :8001) <-> Redis (ip_activity, blocklist) + pgvect
 | `src/sentinel/rag.py` | `knowledge/*.md` -> section chunks -> fastembed bge-small -> pgvector |
 | `src/sentinel/mcp_server.py` | Tools: `ip_activity`, `search_knowledge` (read), `block_ip` (write) |
 | `src/sentinel/api.py` | FastAPI: `/health`, `/` dashboard, `/ws?streams=logs,alerts,triaged&replay=` |
+| `src/sentinel/metrics.py` | Prometheus metrics; workers serve :9100, API mounts `/metrics/` |
+| `deploy/monitoring/` | Prometheus scrape config, Grafana provisioning + `sentinel.json` dashboard |
+| `deploy/k8s/` | kustomize manifests for kind (`kubectl apply -k deploy/k8s`) |
 | `evals/` | Harness: `suites.py` (detector, rag, guard, agent), `data/*.jsonl`, `baseline.json`, `report.md` |
 | `docs/adr/` | Decision records. Add one for any significant design choice |
 
@@ -39,6 +42,9 @@ uv run python -m sentinel.detector --train      # retrain + print held-out metri
 uv run python -m sentinel.rag --ingest          # needs db running
 cp .env.example .env && docker compose up -d --build   # full stack, dashboard :8000, MCP :8001
 docker compose logs -f detector agent
+# Grafana :3000 (SentinelAI dashboard), Prometheus :9090
+kind create cluster --name sentinel && kind load docker-image sentinel-ai:latest --name sentinel
+kubectl apply -k deploy/k8s        # README "Kubernetes (kind)" has the full steps
 ```
 
 CI (`.github/workflows/ci.yml`) runs ruff, ruff format check, mypy strict, pytest, docker build.
@@ -73,33 +79,35 @@ Check it after every push: `gh run list --workflow ci.yml -L1`.
 - Isolation Forest ignores features that are constant in training data, so train on mixed
   traffic (normal-only training scored ip_recall 0.73 vs 1.0).
 - The agent exits on purpose without `ANTHROPIC_API_KEY` in `.env`.
+- The API `/metrics` is a Starlette mount: scrape `/metrics/` (no redirect follow needed).
+  It only has process metrics; `sentinel_*` metrics are per worker process.
+- Labelled Prometheus counters only appear after their first `.labels(...)` call.
+- kind/kubectl on Windows: winget-installed `kind` needs a new shell (or PATH reload).
 
 ## Status (update at end of each session)
 
-Last updated: 2026-10-20
+Last updated: 2026-10-20 (session 2)
 
 - [x] Foundation: uv, ruff, mypy, pytest, pre-commit, Dockerfile, compose, CI, Dependabot
 - [x] Week 1: simulator -> Redis Streams -> WebSocket -> live dashboard
 - [x] Week 2: Isolation Forest detector (precision 0.86, ip_recall 0.98) + LangGraph agent
 - [x] Week 3: RAG (25 chunks, pgvector), MCP server, prompt-injection defence, ADR 0002
 - [x] Week 4: eval harness (`evals/`) + CI regression gate (agent suite awaits API key)
-- [ ] Week 5: Kubernetes (kind), AWS (ECR/ECS/RDS), Prometheus + Grafana + Langfuse
+- [x] Week 5a: Prometheus metrics + Grafana dashboard, Langfuse tracing (env-gated), kind manifests
+- [ ] Week 5b: AWS Terraform (ECR, ECS Fargate, RDS pgvector) + deploy workflow
 
-30 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
+32 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
 precision 0.86 / ip_recall 0.98, RAG hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92.
 Agent never run against the real LLM yet (no API key in `.env`); verified end-to-end against
-live MCP + pgvector with a scripted LLM.
+live MCP + pgvector with a scripted LLM, including its metrics. kind deploy verified: all pods
+Running, ingest Job Completed, streams flowing; agent pods wait for the `anthropic` secret.
+Langfuse verified only offline (handler wired, unreachable host does not break the graph).
 
 ## Next up
 
 1. **When the user provides an API key:** `uv run python -m evals` (all suites), review the
    agent metrics, fix weak spots, then `--update-baseline` and commit `evals/report.md`.
 2. Week 5 (cloud + ops gap):
-   - Kubernetes: `deploy/k8s/` manifests for kind (Deployments, Services, ConfigMap, Secret),
-     README section with `kind create cluster` steps.
-   - Monitoring: Prometheus metrics (alerts/min, triage latency, LLM tokens, queue depth) via
-     `prometheus-client`, Grafana dashboard JSON, compose services.
-   - LLM tracing: Langfuse callback on the agent graph (optional via env).
    - AWS: Terraform for ECR + RDS (pgvector) + ECS Fargate, plus a GitHub Actions deploy
      workflow. Keep it free-tier friendly and document teardown.
 3. Open items: failed alerts stay pending (no XAUTOCLAIM retry + dead-letter); detector is

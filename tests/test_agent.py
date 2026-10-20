@@ -1,13 +1,15 @@
 import asyncio
 from typing import Any, cast
 
+from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
 from pydantic import BaseModel
 
-from sentinel.agent import build_graph, render, summarise
+from sentinel import metrics
+from sentinel.agent import build_graph, record, render, summarise
 from sentinel.models import Alert, LogEvent, Recommendation, Triage
 
 
@@ -152,3 +154,17 @@ def test_mcp_text_helpers() -> None:
     assert _text([{"type": "text", "text": "Error executing tool block_ip: refusing"}]).startswith(
         "Error"
     )
+
+
+def test_record_exports_verdict_latency_and_tokens() -> None:
+    llm = StubLLM(HIGH, BLOCK)
+    result = summarise(alert(), run(alert(), llm)[0], "stub", 2500)
+    usage = UsageMetadataCallbackHandler()
+    usage.usage_metadata = {"m": {"input_tokens": 120, "output_tokens": 30, "total_tokens": 150}}
+    blocked = metrics.TRIAGED.labels("brute_force", "high", "true")
+    before = blocked._value.get(), metrics.LLM_TOKENS.labels("input")._value.get()
+
+    record(result, usage)
+
+    assert blocked._value.get() == before[0] + 1
+    assert metrics.LLM_TOKENS.labels("input")._value.get() == before[1] + 120

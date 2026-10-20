@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 import redis.asyncio as aioredis
+from langchain_core.callbacks import BaseCallbackHandler, UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage
 from langchain_core.tools import BaseTool
@@ -31,6 +32,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from redis.exceptions import ResponseError
 
+from sentinel import metrics
 from sentinel.config import get_settings
 from sentinel.guard import fence, scan
 from sentinel.models import Alert, Recommendation, Triage, TriagedAlert
@@ -197,6 +199,24 @@ def summarise(alert: Alert, out: dict[str, Any], model: str, latency_ms: int) ->
     )
 
 
+def tracing() -> list[BaseCallbackHandler]:
+    """Langfuse traces each graph run (prompts, tool calls, tokens) when its keys are set."""
+    if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
+        return []
+    from langfuse.langchain import CallbackHandler
+
+    return [CallbackHandler()]
+
+
+def record(result: TriagedAlert, usage: UsageMetadataCallbackHandler) -> None:
+    t = result.triage
+    metrics.TRIAGED.labels(t.attack_type, t.severity, str(result.blocked).lower()).inc()
+    metrics.TRIAGE_SECONDS.observe(result.latency_ms / 1000)
+    for u in usage.usage_metadata.values():
+        metrics.LLM_TOKENS.labels("input").inc(u.get("input_tokens", 0))
+        metrics.LLM_TOKENS.labels("output").inc(u.get("output_tokens", 0))
+
+
 def _text(result: Any) -> str:
     """MCP adapters deliver tool results as a list of text content blocks."""
     if isinstance(result, list):
@@ -252,26 +272,37 @@ async def run() -> None:
             raise
     # Consumer group: run N agent replicas and Redis splits alerts between them.
     consumer = socket.gethostname()
+    callbacks = tracing()
+    metrics.serve()
     log.info("agent %s consuming '%s' with %s", consumer, ALERTS, settings.anthropic_model)
     while True:
         resp = cast(
             list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
             await r.xreadgroup(GROUP, consumer, {ALERTS: ">"}, count=10, block=5000),
         )
+        for group in await r.xinfo_groups(ALERTS):
+            if group["name"] == GROUP.encode():
+                metrics.BACKLOG.labels("pending").set(group["pending"])  # delivered, not acked
+                metrics.BACKLOG.labels("lag").set(group["lag"] or 0)  # not yet delivered
         for _stream, entries in resp:
             for entry_id, fields in entries:
                 alert = Alert.model_validate_json(fields[b"data"])
+                usage = UsageMetadataCallbackHandler()
                 start = time.perf_counter()
                 try:
-                    out = await graph.ainvoke({"alert": alert})
+                    out = await graph.ainvoke(
+                        {"alert": alert}, config={"callbacks": [usage, *callbacks]}
+                    )
                 except Exception:
                     # ponytail: failed alerts stay pending; add XAUTOCLAIM retry + dead-letter
+                    metrics.TRIAGE_FAILURES.inc()
                     log.exception("triage failed for %s", alert.id)
                     continue
                 ms = int((time.perf_counter() - start) * 1000)
                 result = summarise(alert, out, settings.anthropic_model, ms)
                 await r.xadd(TRIAGED, {"data": result.model_dump_json()}, maxlen=STREAM_MAXLEN)
                 await r.xack(ALERTS, GROUP, entry_id)
+                record(result, usage)
                 log.info(
                     "triaged %s -> %s/%s tools=%s blocked=%s in %dms",
                     alert.id,

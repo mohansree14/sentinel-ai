@@ -26,6 +26,13 @@ def test_health(server: fakeredis.FakeServer) -> None:
     assert resp.json()["status"] == "ok"
 
 
+def test_metrics_exposed(server: fakeredis.FakeServer) -> None:
+    with TestClient(api.app) as client:
+        resp = client.get("/metrics/")
+    assert resp.status_code == 200
+    assert "python_info" in resp.text  # process metrics; pipeline metrics live on workers
+
+
 def test_dashboard_served(server: fakeredis.FakeServer) -> None:
     with TestClient(api.app) as client:
         resp = client.get("/")
