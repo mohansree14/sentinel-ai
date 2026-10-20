@@ -91,7 +91,8 @@ def main() -> None:
     baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
     if args.update_baseline:
         baseline |= {k: round(v, 4) for k, v in flat.items() if gated(k)}
-        BASELINE.write_text(json.dumps(dict(sorted(baseline.items())), indent=2) + "\n")
+        text = json.dumps(dict(sorted(baseline.items())), indent=2) + "\n"
+        BASELINE.write_text(text, encoding="utf-8", newline="\n")
         print(f"baseline updated: {BASELINE}")
     failures = regressions(flat, baseline)
     (HERE / "report.md").write_text(report(results, failures), encoding="utf-8", newline="\n")
