@@ -119,6 +119,11 @@ Langfuse verified only offline (handler wired, unreachable host does not break t
    When the Anthropic account has credit, run the agent suite on both providers and add a
    comparison table to the README.
 2. Week 5 (cloud + ops gap):
+   - AWS state (2026-10-20): AWS CLI 2.38.3 installed (user-local). Profile `sentinel`, region
+     **eu-north-1** (switch Terraform default from eu-west-2). `aws login` must be run by the
+     user in their own PowerShell window (browser flow timed out from the agent's shell).
+     After login: AWS Agent Toolkit setup (github.com/aws/agent-toolkit-for-aws setup.md,
+     steps 4-7, "new AWS experience" = say "project"), then deploy. Budget email still unknown.
    - AWS live deploy: user has a new account with $100 credit. Needs from the user: AWS CLI
      installed + logged in, their IP/email in `deploy/aws/terraform.tfvars`, explicit "deploy"
      go-ahead (~$0.09/h). Then apply, push image, open dashboard, screenshot for README,
