@@ -1,0 +1,35 @@
+name: Deploy
+
+# Manual: the AWS stack only exists while a demo is up (`terraform apply` ... `destroy`).
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC: short-lived AWS credentials, no keys stored in GitHub
+  contents: read
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: aws
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-2' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        run: |
+          image=${{ steps.ecr.outputs.registry }}/sentinel-ai
+          docker build -t "$image:${{ github.sha }}" -t "$image:latest" .
+          docker push --all-tags "$image"
+      - name: Roll the service
+        run: |
+          aws ecs update-service --cluster sentinel --service sentinel --force-new-deployment > /dev/null
+          aws ecs wait services-stable --cluster sentinel --services sentinel

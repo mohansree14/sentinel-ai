@@ -69,7 +69,7 @@ uv run ruff check . && uv run mypy src
 - [x] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
 - [x] Week 4: eval harness (detector, RAG retrieval, injection red-team, agent accuracy) with CI regression gate
 - [x] Week 5a: Prometheus + Grafana metrics, Langfuse tracing, Kubernetes manifests (kind)
-- [ ] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions
+- [x] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions OIDC (validated in CI; first live deploy pending)
 
 ## Evaluation
 
@@ -144,6 +144,33 @@ kind delete cluster --name sentinel                  # teardown
 
 Without the `anthropic` secret the agent pods wait in `CreateContainerConfigError`; everything
 else runs.
+
+## AWS (Terraform)
+
+[`deploy/aws`](deploy/aws) creates ECR, an ECS Fargate task running every service, RDS
+Postgres with pgvector, SSM secrets, CloudWatch logs, a $5 budget alert and an OIDC role for
+the GitHub [Deploy](.github/workflows/deploy.yml) workflow. It is built to run for a demo and be
+destroyed: about **$0.09/hour** while up, $0 after `destroy`. Design and trade-offs (no NAT, no
+load balancer, one task): [ADR 0003](docs/adr/0003-aws-deploy.md).
+
+```bash
+cd deploy/aws
+cat > terraform.tfvars <<EOT          # gitignored
+allowed_cidr = "$(curl -s https://checkip.amazonaws.com)/32"
+budget_email = "you@example.com"
+EOT
+export TF_VAR_llm_api_key=nvapi-...    # never written to a file
+terraform init && terraform apply
+
+# first image: push locally, or run the Deploy workflow after setting the repo variable
+# AWS_DEPLOY_ROLE_ARN to `terraform output -raw deploy_role_arn`
+repo=$(terraform output -raw ecr_repository)
+aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
+docker build -t "$repo:latest" ../.. && docker push "$repo:latest"
+
+eval "$(terraform output -raw dashboard_ip_command)"   # then open http://<ip>:8000
+terraform destroy                                        # back to $0
+```
 
 ## License
 

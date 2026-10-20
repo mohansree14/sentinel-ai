@@ -1,9 +1,12 @@
-"""Prometheus metrics. Workers serve them on :9100 (`serve`); the API mounts them at /metrics.
+"""Prometheus metrics. Workers serve them on SENTINEL_METRICS_PORT (default 9100); the API
+mounts process metrics at /metrics.
 
 Each process only updates the metrics for its own stage; unused ones export as zero.
 """
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
+
+from sentinel.config import get_settings
 
 EVENTS = Counter("sentinel_events_total", "Log events scored by the detector")
 ALERTS = Counter("sentinel_alerts_total", "Alerts published after throttling", ["source"])
@@ -19,8 +22,6 @@ TRIAGE_SECONDS = Histogram(
 LLM_TOKENS = Counter("sentinel_llm_tokens_total", "LLM tokens used by the agent", ["kind"])
 BACKLOG = Gauge("sentinel_alert_backlog", "Alerts waiting for the agent group", ["state"])
 
-PORT = 9100
-
 
 def serve() -> None:
-    start_http_server(PORT)
+    start_http_server(get_settings().metrics_port)

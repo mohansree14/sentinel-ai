@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     embed_cache_dir: Path = Path("artifacts/fastembed")
     knowledge_dir: Path = Path("knowledge")
     mcp_url: str = "http://localhost:8001/mcp"
+    metrics_port: int = 9100
 
     @property
     def llm_model(self) -> str:

@@ -29,6 +29,7 @@ agent <-> mcp_server (FastMCP :8001) <-> Redis (ip_activity, blocklist) + pgvect
 | `src/sentinel/api.py` | FastAPI: `/health`, `/` dashboard, `/ws?streams=logs,alerts,triaged&replay=` |
 | `src/sentinel/metrics.py` | Prometheus metrics; workers serve :9100, API mounts `/metrics/` |
 | `deploy/monitoring/` | Prometheus scrape config, Grafana provisioning + `sentinel.json` dashboard |
+| `deploy/aws/` | Terraform: ECR, ECS Fargate (one task, all containers), RDS pgvector, SSM, budget, OIDC deploy role (ADR 0003) |
 | `deploy/k8s/` | kustomize manifests for kind (`kubectl apply -k deploy/k8s`) |
 | `evals/` | Harness: `suites.py` (detector, rag, guard, agent), `data/*.jsonl`, `baseline.json`, `report.md` |
 | `docs/adr/` | Decision records. Add one for any significant design choice |
@@ -76,6 +77,10 @@ Check it after every push: `gh run list --workflow ci.yml -L1`.
   rebuilds. If a container runs stale code, `docker compose build api && docker compose up -d`.
 - Git Bash mangles container paths in `docker compose exec`: prefix `MSYS_NO_PATHCONV=1`.
 - Pydantic settings fields must not start with `model_` (reserved namespace).
+- On Fargate all containers share localhost: detector and agent metrics ports must differ
+  (`SENTINEL_METRICS_PORT`, agent uses 9101).
+- Terraform is winget-installed; in Git Bash call it via
+  `$LOCALAPPDATA/Microsoft/WinGet/Links/terraform.exe` until the shell PATH reloads.
 - Isolation Forest ignores features that are constant in training data, so train on mixed
   traffic (normal-only training scored ip_recall 0.73 vs 1.0).
 - The agent exits on purpose without `ANTHROPIC_API_KEY` in `.env`.
@@ -95,7 +100,7 @@ Last updated: 2026-10-20 (session 2)
 - [x] Week 4: eval harness (`evals/`) + CI regression gate (agent suite awaits API key)
 - [x] Week 5a: Prometheus metrics + Grafana dashboard, Langfuse tracing (env-gated), kind manifests
 - [x] LLM provider switch: `SENTINEL_LLM_PROVIDER=anthropic|nvidia` (`agent.chat_model`)
-- [ ] Week 5b: AWS Terraform (ECR, ECS Fargate, RDS pgvector) + deploy workflow
+- [x] Week 5b: AWS Terraform + manual Deploy workflow (OIDC); validated, NOT yet applied
 
 33 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
 precision 0.86 / ip_recall 0.98, RAG hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92.
@@ -114,7 +119,9 @@ Langfuse verified only offline (handler wired, unreachable host does not break t
    When the Anthropic account has credit, run the agent suite on both providers and add a
    comparison table to the README.
 2. Week 5 (cloud + ops gap):
-   - AWS: Terraform for ECR + RDS (pgvector) + ECS Fargate, plus a GitHub Actions deploy
-     workflow. Keep it free-tier friendly and document teardown.
+   - AWS live deploy: user has a new account with $100 credit. Needs from the user: AWS CLI
+     installed + logged in, their IP/email in `deploy/aws/terraform.tfvars`, explicit "deploy"
+     go-ahead (~$0.09/h). Then apply, push image, open dashboard, screenshot for README,
+     `terraform destroy`. Never apply without that go-ahead.
 3. Open items: failed alerts stay pending (no XAUTOCLAIM retry + dead-letter); detector is
    single-consumer (shard by IP to scale); path traversal is the weakest detector class.

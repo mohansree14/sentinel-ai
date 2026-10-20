@@ -14,3 +14,9 @@ build/
 .vscode/
 .DS_Store
 artifacts/
+
+# Terraform: state holds secrets (DB password, LLM key)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
