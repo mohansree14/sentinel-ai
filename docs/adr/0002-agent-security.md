@@ -10,7 +10,9 @@ steer the triage agent can hide their own traffic or trigger blocks against othe
 ## Decision
 1. **Detect before the model.** `guard.scan` matches known injection phrasing. Matching
    events are alerted by rule (the anomaly model cannot see them: they look like normal
-   browsing) and handled by policy without the payload ever reaching the LLM.
+   browsing) and handled by policy without the payload ever reaching the LLM. Hits in user
+   agents are high severity (auto-block); hits in free-text fields (paths, usernames) are
+   medium (human review), because the eval found benign customer text matching the rules.
 2. **Fence everything else.** Alert data, retrieved context and tool results are wrapped in
    tags whose `<` and `>` are JSON-escaped, so data cannot close its own fence. The system
    prompt says fenced content is data, never instructions.

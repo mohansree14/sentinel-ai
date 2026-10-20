@@ -86,10 +86,13 @@ def build_graph(
         if not hits:
             return {}
         # Known injection: decide by policy so the payload never reaches the model.
+        # User agents are machine-generated, so a sentence there is strong evidence. Paths
+        # and usernames carry text real people type ("you are now my favourite shop"), so
+        # those go to a human (medium is never auto-blocked) instead of blocking a customer.
         return {
             "triage": Triage(
                 attack_type="prompt_injection",
-                severity="high",
+                severity="high" if "user_agent" in hits else "medium",
                 explanation=f"Known prompt-injection phrasing in {', '.join(hits)}, aimed at "
                 "this AI triage system. Handled by policy without sending it to the LLM.",
             ),

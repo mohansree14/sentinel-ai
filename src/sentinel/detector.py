@@ -39,28 +39,67 @@ def train(ticks: int = 20_000, seed: int = 0) -> IsolationForest:
     return IsolationForest(n_estimators=200, contamination=0.1, random_state=seed).fit(rows)
 
 
+def alerts_for(
+    model: IsolationForest, events: list[LogEvent], fx: FeatureExtractor
+) -> list[Alert | None]:
+    """Stage 1 over a batch of time-ordered events: an Alert per flagged event, else None.
+
+    Two signals: the model, plus a rule for prompt injection, which looks like ordinary
+    browser traffic to the model but must never be missed.
+    """
+    if not events:
+        return []
+    features = [fx(e) for e in events]
+    rows = [vector(f) for f in features]
+    hits = model.predict(rows) == -1
+    scores = -model.score_samples(rows)
+    out: list[Alert | None] = []
+    for event, feats, hit, score in zip(events, features, hits, scores, strict=True):
+        rules = [f"prompt_injection:{f}" for f in scan(event)]
+        flagged = bool(hit) or bool(rules)
+        out.append(
+            Alert(score=float(score), event=event, features=feats, rules=rules) if flagged else None
+        )
+    return out
+
+
+def throttle(alerts: list[Alert | None], last_alert: dict[str, datetime]) -> list[Alert]:
+    """At most one alert per IP per COOLDOWN: keeps LLM calls proportional to attackers."""
+    kept = []
+    for alert in alerts:
+        if alert is None:
+            continue
+        ip, ts = alert.event.source_ip, alert.event.ts
+        if (prev := last_alert.get(ip)) and ts - prev < COOLDOWN:
+            continue
+        last_alert[ip] = ts
+        kept.append(alert)
+    return kept
+
+
 def evaluate(model: IsolationForest, ticks: int = 5_000, seed: int = 1) -> dict[str, float]:
-    """Precision/recall/F1 per event, plus recall per attacking IP (what alerting cares about).
-
-    Scores the full stage 1: model OR injection rule, exactly as the worker flags events.
-
-    Uses a different seed than training, so this is held-out traffic.
+    """Precision/recall/F1 per event, plus recall per attacking IP (what alerting cares about),
+    overall and per attack type. Uses a different seed than training: held-out traffic.
     """
     rng = random.Random(seed)  # noqa: S311 - simulation
-    fx = FeatureExtractor()
     events = [e for _ in range(ticks) for e in next_events(rng)]
-    model_hits = model.predict([vector(fx(e)) for e in events]) == -1
-    preds = [bool(m) or bool(scan(e)) for m, e in zip(model_hits, events, strict=True)]
+    preds = [a is not None for a in alerts_for(model, events, FeatureExtractor())]
     tp = sum(p and e.label != "normal" for p, e in zip(preds, events, strict=True))
     fp = sum(p and e.label == "normal" for p, e in zip(preds, events, strict=True))
     fn = sum(not p and e.label != "normal" for p, e in zip(preds, events, strict=True))
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / (tp + fn) if tp + fn else 0.0
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    attackers = {e.source_ip for e in events if e.label != "normal"}
     flagged = {e.source_ip for p, e in zip(preds, events, strict=True) if p}
-    ip_recall = len(attackers & flagged) / len(attackers) if attackers else 0.0
-    return {"precision": precision, "recall": recall, "f1": f1, "ip_recall": ip_recall}
+
+    def ip_recall(label: str | None) -> float:
+        ips = {e.source_ip for e in events if e.label != "normal" and label in (None, e.label)}
+        return len(ips & flagged) / len(ips) if ips else 0.0
+
+    metrics = {"precision": precision, "recall": recall, "f1": f1, "ip_recall": ip_recall(None)}
+    for label in sorted({e.label for e in events} - {"normal"}):
+        metrics[f"ip_recall.{label}"] = ip_recall(label)
+    return metrics
 
 
 def load_or_train(path: Path) -> IsolationForest:
@@ -85,28 +124,11 @@ def run() -> None:
             r.xread({LOGS: last_id}, block=5000, count=500),
         )
         for _stream, entries in resp:
-            for entry_id, fields in entries:
-                last_id = entry_id
-                event = LogEvent.model_validate_json(fields[b"data"])
-                features = fx(event)
-                x = [vector(features)]
-                # Two signals: the model, plus a rule for prompt injection, which looks like
-                # ordinary browser traffic to the model but must never be missed.
-                rules = [f"prompt_injection:{f}" for f in scan(event)]
-                if model.predict(x)[0] != -1 and not rules:
-                    continue
-                prev = last_alert.get(event.source_ip)
-                if prev and event.ts - prev < COOLDOWN:
-                    continue
-                last_alert[event.source_ip] = event.ts
-                alert = Alert(
-                    score=float(-model.score_samples(x)[0]),
-                    event=event,
-                    features=features,
-                    rules=rules,
-                )
+            last_id = entries[-1][0]
+            events = [LogEvent.model_validate_json(f[b"data"]) for _, f in entries]
+            for alert in throttle(alerts_for(model, events, fx), last_alert):
                 r.xadd(ALERTS, {"data": alert.model_dump_json()}, maxlen=STREAM_MAXLEN)
-                log.info("alert %s ip=%s score=%.3f", alert.id, event.source_ip, alert.score)
+                log.info("alert %s ip=%s score=%.3f", alert.id, alert.event.source_ip, alert.score)
 
 
 def main() -> None:

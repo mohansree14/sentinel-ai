@@ -43,9 +43,12 @@ def ip_activity(ip: str) -> dict[str, Any]:
     entries = cast(
         list[tuple[bytes, dict[bytes, bytes]]], _redis().xrevrange(LOGS, count=SCAN_WINDOW)
     )
-    events = [
-        e for _, f in entries if (e := LogEvent.model_validate_json(f[b"data"])).source_ip == ip
-    ]
+    return ip_summary([LogEvent.model_validate_json(f[b"data"]) for _, f in entries], ip)
+
+
+def ip_summary(events: list[LogEvent], ip: str) -> dict[str, Any]:
+    """Pure core of ip_activity, shared with the offline evals."""
+    events = [e for e in events if e.source_ip == ip]
     if not events:
         return {"ip": ip, "requests": 0}
     return {

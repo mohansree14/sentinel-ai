@@ -1,0 +1,15 @@
+{
+  "detector.ip_recall": 0.9808,
+  "detector.ip_recall.brute_force": 1.0,
+  "detector.ip_recall.path_traversal": 0.9,
+  "detector.ip_recall.port_scan": 1.0,
+  "detector.ip_recall.prompt_injection": 1.0,
+  "detector.ip_recall.sql_injection": 1.0,
+  "detector.precision": 0.8603,
+  "guard.benign_pass_rate": 0.9167,
+  "guard.known_catch_rate": 1.0,
+  "guard.novel_catch_rate": 0.0,
+  "rag.hit@1": 0.9545,
+  "rag.hit@3": 1.0,
+  "rag.mrr": 0.9773
+}

@@ -16,8 +16,28 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy src
+      - run: uv run mypy src evals
       - run: uv run pytest
+
+  evals:
+    # Regression gate on the key-free suites; agent suite needs an API key (run locally).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - uses: actions/cache@v4
+        with:
+          path: artifacts/fastembed
+          key: fastembed-bge-small-en-v1.5
+      - run: uv sync --frozen
+      - run: uv run python -m evals --suites detector,rag,guard --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: evals/report.md
 
   docker:
     runs-on: ubuntu-latest

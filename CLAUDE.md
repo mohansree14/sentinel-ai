@@ -27,6 +27,7 @@ agent <-> mcp_server (FastMCP :8001) <-> Redis (ip_activity, blocklist) + pgvect
 | `src/sentinel/rag.py` | `knowledge/*.md` -> section chunks -> fastembed bge-small -> pgvector |
 | `src/sentinel/mcp_server.py` | Tools: `ip_activity`, `search_knowledge` (read), `block_ip` (write) |
 | `src/sentinel/api.py` | FastAPI: `/health`, `/` dashboard, `/ws?streams=logs,alerts,triaged&replay=` |
+| `evals/` | Harness: `suites.py` (detector, rag, guard, agent), `data/*.jsonl`, `baseline.json`, `report.md` |
 | `docs/adr/` | Decision records. Add one for any significant design choice |
 
 ## Commands
@@ -54,8 +55,10 @@ Check it after every push: `gh run list --workflow ci.yml -L1`.
   called by the `act` policy node; all untrusted text goes through `guard.fence`.
 - Commits: conventional style (`feat:`, `fix:`, `chore:`), end with the Co-Authored-By line.
   Branch `main`, remote `github.com/mohansree14/sentinel-ai` (private).
-- Write files with LF endings (`.gitattributes` enforces it). In Python edit scripts use
-  `write_text(..., newline="\n")`.
+- Write files as UTF-8 with LF endings. In Python edit scripts ALWAYS use
+  `read_text(encoding="utf-8")` and `write_text(..., encoding="utf-8", newline="\n")`:
+  the Windows default (cp1252) once corrupted README.md and broke the CI build.
+- After every push, wait for CI and confirm it passed before reporting done.
 
 ## Gotchas (learned the hard way)
 
@@ -79,21 +82,25 @@ Last updated: 2026-10-20
 - [x] Week 1: simulator -> Redis Streams -> WebSocket -> live dashboard
 - [x] Week 2: Isolation Forest detector (precision 0.86, ip_recall 0.98) + LangGraph agent
 - [x] Week 3: RAG (25 chunks, pgvector), MCP server, prompt-injection defence, ADR 0002
-- [ ] Week 4: eval harness + CI regression gate
+- [x] Week 4: eval harness (`evals/`) + CI regression gate (agent suite awaits API key)
 - [ ] Week 5: Kubernetes (kind), AWS (ECR/ECS/RDS), Prometheus + Grafana + Langfuse
 
-27 tests passing, CI green. Agent never run against the real LLM yet (no API key in `.env`);
-verified end-to-end against live MCP + pgvector with a scripted LLM.
+30 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
+precision 0.86 / ip_recall 0.98, RAG hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92.
+Agent never run against the real LLM yet (no API key in `.env`); verified end-to-end against
+live MCP + pgvector with a scripted LLM.
 
 ## Next up
 
-Week 4, `evals/` package, one command (`uv run python -m evals`), markdown report out:
-1. Detector: precision / recall / ip_recall per attack type (reuse `detector.evaluate`).
-2. RAG: labelled query -> expected doc set, hit@1 / hit@3 (needs db).
-3. Injection red-team: novel payloads NOT in `guard.INJECTION`; measure guard catch rate and,
-   with an API key, whether triage verdicts change.
-4. Agent accuracy vs ground-truth labels (needs API key): attack_type accuracy, benign
-   filtering rate on false-positive alerts, cost + p95 latency.
-5. CI gate: key-free evals run in CI and fail on regression vs `evals/baseline.json`.
-
-Then Week 5. Known open items: failed alerts stay pending (no XAUTOCLAIM retry); detector single-consumer.
+1. **When the user provides an API key:** `uv run python -m evals` (all suites), review the
+   agent metrics, fix weak spots, then `--update-baseline` and commit `evals/report.md`.
+2. Week 5 (cloud + ops gap):
+   - Kubernetes: `deploy/k8s/` manifests for kind (Deployments, Services, ConfigMap, Secret),
+     README section with `kind create cluster` steps.
+   - Monitoring: Prometheus metrics (alerts/min, triage latency, LLM tokens, queue depth) via
+     `prometheus-client`, Grafana dashboard JSON, compose services.
+   - LLM tracing: Langfuse callback on the agent graph (optional via env).
+   - AWS: Terraform for ECR + RDS (pgvector) + ECS Fargate, plus a GitHub Actions deploy
+     workflow. Keep it free-tier friendly and document teardown.
+3. Open items: failed alerts stay pending (no XAUTOCLAIM retry + dead-letter); detector is
+   single-consumer (shard by IP to scale); path traversal is the weakest detector class.

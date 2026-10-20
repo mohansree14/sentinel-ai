@@ -8,7 +8,8 @@ Source: internal (SentinelAI project policy)
   logins. Slows the actor without risking blocking a shared legitimate IP.
 - block_ip: clear malicious intent with potential impact: exploitation attempts (SQL
   injection, path traversal), credential attacks against privileged accounts, or prompt
-  injection aimed at this system.
+  injection aimed at this system via machine-generated fields (user agents). Injection
+  phrasing in free-text fields (paths, usernames) goes to a human: customers type text.
 
 ## Policy
 - Only alerts triaged as high or critical are blocked automatically. Medium alerts that

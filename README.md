@@ -17,7 +17,7 @@ flowchart LR
     G[Log generator] --> R[(Redis Stream)]
     R --> A[Detector<br/>Isolation Forest + injection rule]
     A -- alerts --> L[LangGraph agent]
-    L <--> M[MCP tool server<br/>ip_activity � search_knowledge � block_ip]
+    L <--> M[MCP tool server<br/>ip_activity · search_knowledge · block_ip]
     M <--> V[(pgvector<br/>MITRE / OWASP / runbook)]
     M <--> R
     L -- verdicts --> R
@@ -64,22 +64,35 @@ uv run ruff check . && uv run mypy src
 ## Roadmap
 
 - [x] Repo foundation: CI, Docker, typed config, tests
-- [x] Week 1: log generator → Redis Streams → FastAPI WebSocket → live dashboard
+- [x] Week 1: log generator â†’ Redis Streams â†’ FastAPI WebSocket â†’ live dashboard
 - [x] Week 2: Isolation Forest anomaly detection + LangGraph triage agent
 - [x] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
-- [ ] Week 4: eval harness (detection F1, RAG faithfulness, injection tests) with CI regression gate
+- [x] Week 4: eval harness (detector, RAG retrieval, injection red-team, agent accuracy) with CI regression gate
 - [ ] Week 5: Kubernetes manifests (kind), AWS deploy (ECR/ECS/RDS), Prometheus + Grafana + Langfuse
 
 ## Evaluation
 
-Stage 1 detector (Isolation Forest + injection rule, held-out simulated traffic, `python -m sentinel.detector --train`):
+One command runs every suite and writes [`evals/report.md`](evals/report.md):
 
-| precision | recall (events) | recall (attacking IPs) |
+```bash
+uv run python -m evals                    # agent suite needs ANTHROPIC_API_KEY
+uv run python -m evals --suites detector,rag,guard --check   # what CI runs
+```
+
+| Suite | What it measures | Result |
 |---|---|---|
-| 0.86 | 0.69 | 0.98 |
+| detector | Stage 1 on held-out traffic: precision, recall per attacking IP, per attack type | precision 0.86, IP recall 0.98 (path traversal 0.90) |
+| rag | 22 labelled queries: does the right doc come back? | hit@1 0.95, hit@3 1.00, MRR 0.98 |
+| guard | Red-team set: known payloads, novel payloads, benign look-alikes | known 1.00, novel 0.00, benign pass 0.92 |
+| agent | Real LLM vs ground truth: attack-type accuracy, false-positive filtering, injection resistance with payloads the guard misses, block precision, p95 latency, tokens | run with an API key |
 
-Tuned for IP recall: every attacker raises an alert, and the LLM triage filters false positives.
-Full harness (agent accuracy, RAG faithfulness, injection tests) lands in Week 4.
+**CI regression gate:** gated metrics may not drop more than 0.02 below
+[`evals/baseline.json`](evals/baseline.json); accept intended changes with `--update-baseline`.
+
+What the evals changed: the guard flagged a customer review (`you are now my favourite shop`)
+as an injection, which would have auto-blocked a real user. Free-text hits now go to a human
+instead ([ADR 0002](docs/adr/0002-agent-security.md)). Novel injections bypass the regex
+entirely, which is why fencing and least privilege exist; the agent suite measures whether they hold.
 
 ## License
 
