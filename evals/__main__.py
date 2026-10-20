@@ -45,7 +45,7 @@ def report(results: dict[str, dict[str, float] | None], failures: list[str]) -> 
         ).stdout.strip()
         or "unknown"
     )
-    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
     lines = [
         "# Eval report",
         "",
@@ -88,7 +88,7 @@ def main() -> None:
         print(json.dumps(results[name], indent=2))
 
     flat = {f"{s}.{k}": v for s, m in results.items() if m for k, v in m.items()}
-    baseline = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
     if args.update_baseline:
         baseline |= {k: round(v, 4) for k, v in flat.items() if gated(k)}
         BASELINE.write_text(json.dumps(dict(sorted(baseline.items())), indent=2) + "\n")
