@@ -1,6 +1,6 @@
 """Run the eval harness and write evals/report.md.
 
-uv run python -m evals                          # all suites (agent needs ANTHROPIC_API_KEY)
+uv run python -m evals                          # all suites (agent needs an LLM API key)
 uv run python -m evals --suites detector,rag,guard --check   # CI regression gate
 uv run python -m evals --update-baseline        # accept current scores as the new baseline
 """
@@ -56,7 +56,7 @@ def report(results: dict[str, dict[str, float] | None], failures: list[str]) -> 
     for suite, metrics in results.items():
         lines += [f"## {suite}", ""]
         if metrics is None:
-            lines += ["_Skipped: set ANTHROPIC_API_KEY to run the agent suite._", ""]
+            lines += ["_Skipped: set the LLM provider's API key to run the agent suite._", ""]
             continue
         lines += ["| metric | value | baseline | gated |", "|---|---|---|---|"]
         for name, value in metrics.items():

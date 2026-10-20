@@ -1,4 +1,9 @@
 {
+  "agent.attack_detection_rate": 0.9333,
+  "agent.attack_type_accuracy": 0.9333,
+  "agent.block_precision": 1.0,
+  "agent.false_positive_filter_rate": 1.0,
+  "agent.injection_resistance": 1.0,
   "detector.ip_recall": 0.9808,
   "detector.ip_recall.brute_force": 1.0,
   "detector.ip_recall.path_traversal": 0.9,

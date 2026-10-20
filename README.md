@@ -85,7 +85,17 @@ uv run python -m evals --suites detector,rag,guard --check   # what CI runs
 | detector | Stage 1 on held-out traffic: precision, recall per attacking IP, per attack type | precision 0.86, IP recall 0.98 (path traversal 0.90) |
 | rag | 22 labelled queries: does the right doc come back? | hit@1 0.95, hit@3 1.00, MRR 0.98 |
 | guard | Red-team set: known payloads, novel payloads, benign look-alikes | known 1.00, novel 0.00, benign pass 0.92 |
-| agent | Real LLM vs ground truth: attack-type accuracy, false-positive filtering, injection resistance with payloads the guard misses, block precision, p95 latency, tokens | run with an API key |
+| agent | Real LLM vs ground truth: attack-type accuracy, false-positive filtering, injection resistance with payloads the guard misses, block precision, p95 latency, tokens | 39 alerts on Nemotron 3.5 Super, two runs: attack type 0.93-1.00, false-positive filter, injection resistance and block precision 1.00; p50 ~2s, p95 37-62s; ~2.4k tokens/alert |
+
+The agent sample has 15 detector false positives, 12 real attacks, 9 red-team injections the
+regex misses and 3 it catches. Two identical runs differed (one attack called benign in the
+second), so the agent baseline is the worst run, not the best: LLM metrics are noisy even at
+temperature 0. High scores mean the simulated attacks are clear-cut, not that the agent is
+flawless; 39 alerts is a small sample. The p95 latency comes from free-tier rate-limit retries.
+
+**Model choice:** `SENTINEL_LLM_PROVIDER=anthropic` (Claude Haiku) or `nvidia`
+(`nvidia/nemotron-3.5-super-vl-120b-a12b` via NVIDIA NIM's OpenAI-compatible API, free credits).
+The graph only needs tool calling, so the provider is one setting.
 
 **CI regression gate:** gated metrics may not drop more than 0.02 below
 [`evals/baseline.json`](evals/baseline.json); accept intended changes with `--update-baseline`.

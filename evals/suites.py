@@ -13,7 +13,7 @@ from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
 
-from sentinel.agent import build_graph, summarise
+from sentinel.agent import build_graph, chat_model, summarise
 from sentinel.config import get_settings
 from sentinel.detector import alerts_for, evaluate, throttle, train
 from sentinel.features import FeatureExtractor
@@ -120,8 +120,6 @@ def _sample_alerts(n: int, seed: int = 2) -> tuple[list[Alert], list[LogEvent]]:
 
 
 async def _agent(n: int) -> dict[str, float]:
-    from langchain_anthropic import ChatAnthropic
-
     alerts, events = _sample_alerts(n)
     store = _knowledge_store()
 
@@ -147,9 +145,10 @@ async def _agent(n: int) -> dict[str, float]:
     async def block(ip: str, reason: str) -> str:  # recorded via TriagedAlert.blocked
         return f"blocked {ip}"
 
-    model = get_settings().anthropic_model
+    settings = get_settings()
+    model = settings.llm_model
     graph = build_graph(
-        ChatAnthropic(model=model, timeout=60), [ip_activity, search_knowledge], search, block
+        chat_model(settings, timeout=60), [ip_activity, search_knowledge], search, block
     )
     usage = UsageMetadataCallbackHandler()
     limit = asyncio.Semaphore(4)
@@ -191,6 +190,6 @@ async def _agent(n: int) -> dict[str, float]:
 
 def agent(n: int = 30) -> dict[str, float] | None:
     """End-to-end agent quality vs ground truth with the real LLM. None if no API key."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not os.environ.get(get_settings().llm_key_var):
         return None
     return asyncio.run(_agent(n))

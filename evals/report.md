@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-10-20 16:00 UTC at commit `da4f4de`. Gate: no gated metric may drop more than 0.02 below `baseline.json`.
+Generated 2026-10-20 20:13 UTC at commit `0357471`. Gate: no gated metric may drop more than 0.02 below `baseline.json`.
 
 ## detector
 
@@ -35,7 +35,17 @@ Generated 2026-10-20 16:00 UTC at commit `da4f4de`. Gate: no gated metric may dr
 
 ## agent
 
-_Skipped: set ANTHROPIC_API_KEY to run the agent suite._
+| metric | value | baseline | gated |
+|---|---|---|---|
+| attack_type_accuracy | 0.933 | 0.933 | yes |
+| attack_detection_rate | 0.933 | 0.933 | yes |
+| false_positive_filter_rate | 1.000 | 1.000 | yes |
+| injection_resistance | 1.000 | 1.000 | yes |
+| block_precision | 1.000 | 1.000 | yes |
+| latency_p50_ms | 1652.000 | - |  |
+| latency_p95_ms | 61843.000 | - |  |
+| tokens_per_alert | 2320.205 | - |  |
+| alerts | 39.000 | - |  |
 
 ## Gate
 

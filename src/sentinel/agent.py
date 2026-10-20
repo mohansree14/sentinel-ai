@@ -33,7 +33,7 @@ from langgraph.prebuilt import ToolNode
 from redis.exceptions import ResponseError
 
 from sentinel import metrics
-from sentinel.config import get_settings
+from sentinel.config import Settings, get_settings
 from sentinel.guard import fence, scan
 from sentinel.models import Alert, Recommendation, Triage, TriagedAlert
 from sentinel.stream import ALERTS, STREAM_MAXLEN, TRIAGED
@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 GROUP = "agents"
 MAX_TOOL_STEPS = 3  # bounds latency and cost per alert
 AUTO_BLOCK_SEVERITIES = ("high", "critical")  # runbook policy; medium goes to a human
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
 
 Search = Callable[[str], Awaitable[list[dict[str, str]]]]
 Block = Callable[[str, str], Awaitable[str]]
@@ -78,8 +79,9 @@ def render(alert: Alert) -> str:
 def build_graph(
     llm: BaseChatModel, tools: list[BaseTool], search: Search, block: Block
 ) -> CompiledStateGraph[State]:
-    triager = llm.with_structured_output(Triage)
-    recommender = llm.with_structured_output(Recommendation)
+    # Function calling: the structured-output mode every supported provider implements.
+    triager = llm.with_structured_output(Triage, method="function_calling")
+    recommender = llm.with_structured_output(Recommendation, method="function_calling")
     investigator = llm.bind_tools(tools)
     tool_node = ToolNode(tools)
 
@@ -199,6 +201,26 @@ def summarise(alert: Alert, out: dict[str, Any], model: str, latency_ms: int) ->
     )
 
 
+def chat_model(settings: Settings, timeout: int = 30) -> BaseChatModel:
+    """The LLM behind the graph; the graph only needs tool calling, so providers swap freely."""
+    if settings.llm_provider == "nvidia":
+        from langchain_openai import ChatOpenAI  # NVIDIA NIM serves the OpenAI API
+
+        return ChatOpenAI(
+            model=settings.nvidia_model,
+            base_url=NVIDIA_URL,
+            api_key=os.environ["NVIDIA_API_KEY"],
+            timeout=timeout,
+            temperature=0,
+            max_retries=6,  # free tier rate-limits (429) under load
+            # Nemotron reasons before answering by default; triage needs short, typed outputs.
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+        )
+    from langchain_anthropic import ChatAnthropic
+
+    return ChatAnthropic(model=settings.anthropic_model, timeout=timeout)
+
+
 def tracing() -> list[BaseCallbackHandler]:
     """Langfuse traces each graph run (prompts, tool calls, tokens) when its keys are set."""
     if not os.environ.get("LANGFUSE_PUBLIC_KEY"):
@@ -231,10 +253,9 @@ def _content(result: Any) -> dict[str, Any]:
 
 async def run() -> None:
     settings = get_settings()
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        sys.exit("ANTHROPIC_API_KEY is not set; the agent needs it. Add it to .env.")
+    if not os.environ.get(settings.llm_key_var):
+        sys.exit(f"{settings.llm_key_var} is not set; the agent needs it. Add it to .env.")
 
-    from langchain_anthropic import ChatAnthropic
     from langchain_mcp_adapters.client import MultiServerMCPClient
 
     client = MultiServerMCPClient(
@@ -261,7 +282,7 @@ async def run() -> None:
             raise RuntimeError(text)
         return text
 
-    llm = ChatAnthropic(model=settings.anthropic_model, timeout=30)
+    llm = chat_model(settings)
     graph = build_graph(llm, [tools["ip_activity"], tools["search_knowledge"]], search, block)
 
     r = aioredis.Redis.from_url(settings.redis_url)
@@ -274,7 +295,7 @@ async def run() -> None:
     consumer = socket.gethostname()
     callbacks = tracing()
     metrics.serve()
-    log.info("agent %s consuming '%s' with %s", consumer, ALERTS, settings.anthropic_model)
+    log.info("agent %s consuming '%s' with %s", consumer, ALERTS, settings.llm_model)
     while True:
         resp = cast(
             list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
@@ -299,7 +320,7 @@ async def run() -> None:
                     log.exception("triage failed for %s", alert.id)
                     continue
                 ms = int((time.perf_counter() - start) * 1000)
-                result = summarise(alert, out, settings.anthropic_model, ms)
+                result = summarise(alert, out, settings.llm_model, ms)
                 await r.xadd(TRIAGED, {"data": result.model_dump_json()}, maxlen=STREAM_MAXLEN)
                 await r.xack(ALERTS, GROUP, entry_id)
                 record(result, usage)

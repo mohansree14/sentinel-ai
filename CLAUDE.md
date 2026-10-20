@@ -94,19 +94,25 @@ Last updated: 2026-10-20 (session 2)
 - [x] Week 3: RAG (25 chunks, pgvector), MCP server, prompt-injection defence, ADR 0002
 - [x] Week 4: eval harness (`evals/`) + CI regression gate (agent suite awaits API key)
 - [x] Week 5a: Prometheus metrics + Grafana dashboard, Langfuse tracing (env-gated), kind manifests
+- [x] LLM provider switch: `SENTINEL_LLM_PROVIDER=anthropic|nvidia` (`agent.chat_model`)
 - [ ] Week 5b: AWS Terraform (ECR, ECS Fargate, RDS pgvector) + deploy workflow
 
-32 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
+33 tests passing, CI green (jobs: test, evals gate, docker). Eval baseline: detector
 precision 0.86 / ip_recall 0.98, RAG hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92.
-Agent never run against the real LLM yet (no API key in `.env`); verified end-to-end against
-live MCP + pgvector with a scripted LLM, including its metrics. kind deploy verified: all pods
+Agent runs live on NVIDIA Nemotron 3.5 Super (`.env` has `SENTINEL_LLM_PROVIDER=nvidia`; the
+Anthropic account has no API credit). Agent eval (2 runs): attack type 0.93-1.00, other quality
+metrics 1.00, p50 ~2s, p95 37-62s, ~2.4k tokens/alert. kind deploy verified: all pods
 Running, ingest Job Completed, streams flowing; agent pods wait for the `anthropic` secret.
 Langfuse verified only offline (handler wired, unreachable host does not break the graph).
 
 ## Next up
 
-1. **When the user provides an API key:** `uv run python -m evals` (all suites), review the
-   agent metrics, fix weak spots, then `--update-baseline` and commit `evals/report.md`.
+1. Agent eval is too easy and noisy: quality metrics 0.93-1.00 on 39 simulated alerts, and
+   two identical runs differed by one attack. Baseline = worst run. Next: log which alerts are
+   wrong per run, run each alert N times (report mean +- spread), and add harder cases
+   (low-and-slow brute force, novel injections in paths). p95 latency 37-62s (rate limits).
+   When the Anthropic account has credit, run the agent suite on both providers and add a
+   comparison table to the README.
 2. Week 5 (cloud + ops gap):
    - AWS: Terraform for ECR + RDS (pgvector) + ECS Fargate, plus a GitHub Actions deploy
      workflow. Keep it free-tier friendly and document teardown.

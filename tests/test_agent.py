@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any, cast
 
+import pytest
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
@@ -9,7 +10,8 @@ from langchain_core.tools import tool
 from pydantic import BaseModel
 
 from sentinel import metrics
-from sentinel.agent import build_graph, record, render, summarise
+from sentinel.agent import NVIDIA_URL, build_graph, chat_model, record, render, summarise
+from sentinel.config import Settings
 from sentinel.models import Alert, LogEvent, Recommendation, Triage
 
 
@@ -22,7 +24,9 @@ class StubLLM:
         self.calls: list[str] = []
         self.prompts: list[Any] = []
 
-    def with_structured_output(self, schema: type[BaseModel]) -> RunnableLambda[Any, BaseModel]:
+    def with_structured_output(
+        self, schema: type[BaseModel], **_: Any
+    ) -> RunnableLambda[Any, BaseModel]:
         def call(msgs: Any) -> BaseModel:
             self.calls.append(schema.__name__)
             self.prompts.append(msgs)
@@ -168,3 +172,13 @@ def test_record_exports_verdict_latency_and_tokens() -> None:
 
     assert blocked._value.get() == before[0] + 1
     assert metrics.LLM_TOKENS.labels("input")._value.get() == before[1] + 120
+
+
+def test_nvidia_provider_uses_openai_compatible_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test")
+    settings = Settings(llm_provider="nvidia")
+    llm = chat_model(settings)
+    assert type(llm).__name__ == "ChatOpenAI"
+    assert str(getattr(llm, "openai_api_base", "")) == NVIDIA_URL
+    assert settings.llm_model == settings.nvidia_model
+    assert settings.llm_key_var == "NVIDIA_API_KEY"
