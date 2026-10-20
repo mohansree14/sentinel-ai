@@ -1,0 +1,99 @@
+# SentinelAI: context for Claude
+
+Real-time security log copilot. Portfolio project for UK AI Engineer roles, built to close
+three CV gaps: (1) LangChain / LangGraph / MCP, (2) cloud + ops (AWS, Kubernetes,
+monitoring), (3) a repeatable evaluation harness. Code quality must read like an
+experienced engineer wrote it: that is the point of the repo.
+
+**At the start of every session:** read "Status" and "Next up" below, run the checks, then
+continue from "Next up". **At the end:** update both sections and commit.
+
+## Architecture
+
+```
+generator -> Redis stream `logs` -> detector (Isolation Forest + injection rule)
+  -> stream `alerts` -> agent (LangGraph, Redis consumer group) -> stream `triaged`
+  -> api WebSocket /ws -> dashboard (static/index.html)
+agent <-> mcp_server (FastMCP :8001) <-> Redis (ip_activity, blocklist) + pgvector (RAG)
+```
+
+| File | Role |
+|---|---|
+| `src/sentinel/generator.py` | Simulated traffic with ground-truth `label` (evals only, never a feature) |
+| `src/sentinel/features.py` | Per-IP rolling 60s features; stateful, single consumer |
+| `src/sentinel/detector.py` | Stage 1: train/evaluate/run; `--train` bakes `artifacts/anomaly.joblib` |
+| `src/sentinel/agent.py` | Stage 2 graph: guard -> triage -> retrieve -> investigate<->tools -> recommend -> act |
+| `src/sentinel/guard.py` | Prompt-injection `scan` + `fence` (see docs/adr/0002) |
+| `src/sentinel/rag.py` | `knowledge/*.md` -> section chunks -> fastembed bge-small -> pgvector |
+| `src/sentinel/mcp_server.py` | Tools: `ip_activity`, `search_knowledge` (read), `block_ip` (write) |
+| `src/sentinel/api.py` | FastAPI: `/health`, `/` dashboard, `/ws?streams=logs,alerts,triaged&replay=` |
+| `docs/adr/` | Decision records. Add one for any significant design choice |
+
+## Commands
+
+```bash
+uv sync                                         # deps
+uv run ruff format . && uv run ruff check . && uv run mypy src && uv run pytest   # all checks
+uv run python -m sentinel.detector --train      # retrain + print held-out metrics
+uv run python -m sentinel.rag --ingest          # needs db running
+cp .env.example .env && docker compose up -d --build   # full stack, dashboard :8000, MCP :8001
+docker compose logs -f detector agent
+```
+
+CI (`.github/workflows/ci.yml`) runs ruff, ruff format check, mypy strict, pytest, docker build.
+Check it after every push: `gh run list --workflow ci.yml -L1`.
+
+## Conventions
+
+- Minimal code: no speculative abstractions. Mark deliberate shortcuts with a
+  `# ponytail: <ceiling>, <upgrade path>` comment.
+- mypy strict, ruff, line length 100. redis-py return types are loose: `cast` them.
+- Every non-trivial branch gets one focused test. LLM tests use `StubLLM` in
+  `tests/test_agent.py` (no API key in CI).
+- Security model is non-negotiable: the LLM only gets read-only tools; `block_ip` is only
+  called by the `act` policy node; all untrusted text goes through `guard.fence`.
+- Commits: conventional style (`feat:`, `fix:`, `chore:`), end with the Co-Authored-By line.
+  Branch `main`, remote `github.com/mohansree14/sentinel-ai` (private).
+- Write files with LF endings (`.gitattributes` enforces it). In Python edit scripts use
+  `write_text(..., newline="\n")`.
+
+## Gotchas (learned the hard way)
+
+- **MCP tool errors come back as text, not exceptions** (`"Error executing tool ..."`).
+  Check the text: see `block()` in `agent.run`.
+- **MCP splits a list return into one content block per item.** Tools must return one
+  JSON object (e.g. `{"results": [...]}`). Parse with `agent._content` / `_text`.
+- All compose services share image `sentinel-ai`; each has `build: .` so `up --build`
+  rebuilds. If a container runs stale code, `docker compose build api && docker compose up -d`.
+- Git Bash mangles container paths in `docker compose exec`: prefix `MSYS_NO_PATHCONV=1`.
+- Pydantic settings fields must not start with `model_` (reserved namespace).
+- Isolation Forest ignores features that are constant in training data, so train on mixed
+  traffic (normal-only training scored ip_recall 0.73 vs 1.0).
+- The agent exits on purpose without `ANTHROPIC_API_KEY` in `.env`.
+
+## Status (update at end of each session)
+
+Last updated: 2026-10-20
+
+- [x] Foundation: uv, ruff, mypy, pytest, pre-commit, Dockerfile, compose, CI, Dependabot
+- [x] Week 1: simulator -> Redis Streams -> WebSocket -> live dashboard
+- [x] Week 2: Isolation Forest detector (precision 0.86, ip_recall 0.98) + LangGraph agent
+- [x] Week 3: RAG (25 chunks, pgvector), MCP server, prompt-injection defence, ADR 0002
+- [ ] Week 4: eval harness + CI regression gate
+- [ ] Week 5: Kubernetes (kind), AWS (ECR/ECS/RDS), Prometheus + Grafana + Langfuse
+
+27 tests passing, CI green. Agent never run against the real LLM yet (no API key in `.env`);
+verified end-to-end against live MCP + pgvector with a scripted LLM.
+
+## Next up
+
+Week 4, `evals/` package, one command (`uv run python -m evals`), markdown report out:
+1. Detector: precision / recall / ip_recall per attack type (reuse `detector.evaluate`).
+2. RAG: labelled query -> expected doc set, hit@1 / hit@3 (needs db).
+3. Injection red-team: novel payloads NOT in `guard.INJECTION`; measure guard catch rate and,
+   with an API key, whether triage verdicts change.
+4. Agent accuracy vs ground-truth labels (needs API key): attack_type accuracy, benign
+   filtering rate on false-positive alerts, cost + p95 latency.
+5. CI gate: key-free evals run in CI and fail on regression vs `evals/baseline.json`.
+
+Then Week 5. Known open items: failed alerts stay pending (no XAUTOCLAIM retry); detector single-consumer.

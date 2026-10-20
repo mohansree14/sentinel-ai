@@ -15,12 +15,13 @@ and recommends an action through MCP tools.
 ```mermaid
 flowchart LR
     G[Log generator] --> R[(Redis Stream)]
-    R --> A[Anomaly model<br/>scikit-learn]
-    A -- suspicious only --> L[LangGraph agent]
-    L <--> V[(pgvector<br/>OWASP / MITRE docs)]
-    L <--> M[MCP tool server<br/>ip_lookup Â· cve_search Â· block_ip]
-    L --> P[(Postgres alerts)]
-    P --> W[WebSocket] --> D[Live dashboard]
+    R --> A[Detector<br/>Isolation Forest + injection rule]
+    A -- alerts --> L[LangGraph agent]
+    L <--> M[MCP tool server<br/>ip_activity · search_knowledge · block_ip]
+    M <--> V[(pgvector<br/>MITRE / OWASP / runbook)]
+    M <--> R
+    L -- verdicts --> R
+    R --> W[FastAPI WebSocket] --> D[Live dashboard]
     L -.traces.-> F[Langfuse]
     A & L -.metrics.-> PR[Prometheus / Grafana]
 ```
