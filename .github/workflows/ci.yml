@@ -33,7 +33,7 @@ jobs:
           key: fastembed-bge-small-en-v1.5
       - run: uv sync --frozen
       - run: uv run python -m evals --suites detector,rag,guard --check
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: eval-report
