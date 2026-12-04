@@ -8,7 +8,7 @@ authors = [{ name = "Mohansree Vijayakumar" }]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
+    "uvicorn[standard]>=0.54.0",
     "pydantic-settings>=2.6",
     "redis>=5.2",
     "scikit-learn>=1.5",
