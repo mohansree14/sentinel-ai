@@ -91,7 +91,7 @@ Check it after every push: `gh run list --workflow ci.yml -L1`.
 
 ## Status (update at end of each session)
 
-Last updated: 2026-10-20 (session 2)
+Last updated: 2026-12-04 (session 3)
 
 - [x] Foundation: uv, ruff, mypy, pytest, pre-commit, Dockerfile, compose, CI, Dependabot
 - [x] Week 1: simulator -> Redis Streams -> WebSocket -> live dashboard
@@ -128,5 +128,9 @@ Langfuse verified only offline (handler wired, unreachable host does not break t
      installed + logged in, their IP/email in `deploy/aws/terraform.tfvars`, explicit "deploy"
      go-ahead (~$0.09/h). Then apply, push image, open dashboard, screenshot for README,
      `terraform destroy`. Never apply without that go-ahead.
-3. Open items: failed alerts stay pending (no XAUTOCLAIM retry + dead-letter); detector is
+3. Dependabot (2026-12-04): merged #3, #4, #5, #9. Open: #8 fastapi, #10 pydantic-settings
+   (rebased, CI green, merge next); #2, #6, #7 touch ci.yml so need `gh auth refresh -h
+   github.com -s workflow -c` (user, own terminal) or merge in the web UI. Skip #11 mcp 2.x
+   (tests fail, needs migration) and #12 python 3.15 (docker build fails).
+4. Open items: failed alerts stay pending (no XAUTOCLAIM retry + dead-letter); detector is
    single-consumer (shard by IP to scale); path traversal is the weakest detector class.
