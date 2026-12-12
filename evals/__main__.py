@@ -20,7 +20,8 @@ HERE = Path(__file__).parent
 BASELINE = HERE / "baseline.json"
 TOLERANCE = 0.02  # absolute drop allowed before the gate fails
 GATED_PREFIXES = ("detector.precision", "detector.ip_recall", "rag.", "guard.", "agent.")
-UNGATED = ("latency", "tokens", "alerts", "queries")  # informational, or lower-is-better
+# Informational, or lower-is-better.
+UNGATED = ("latency", "tokens", "alerts", "queries", "runs", "unstable", "error", "_sd")
 
 
 def gated(name: str) -> bool:
@@ -74,6 +75,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--suites", default="detector,rag,guard,agent")
     parser.add_argument("--agent-samples", type=int, default=30)
+    parser.add_argument("--agent-repeats", type=int, default=3, help="runs per alert")
     parser.add_argument("--check", action="store_true", help="exit 1 on regression")
     parser.add_argument("--update-baseline", action="store_true")
     args = parser.parse_args()
@@ -83,7 +85,9 @@ def main() -> None:
     for name in args.suites.split(","):
         print(f"running {name}...", flush=True)
         results[name] = (
-            suites.agent(args.agent_samples) if name == "agent" else getattr(suites, name)()
+            suites.agent(args.agent_samples, args.agent_repeats)
+            if name == "agent"
+            else getattr(suites, name)()
         )
         print(json.dumps(results[name], indent=2))
 
