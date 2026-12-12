@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 Label = Literal[
     "normal", "brute_force", "sql_injection", "path_traversal", "port_scan", "prompt_injection"
@@ -53,7 +53,11 @@ class Triage(BaseModel):
 
     attack_type: AttackType
     severity: Severity
-    explanation: str = Field(description="2-3 sentences for an on-call engineer, citing evidence")
+    explanation: str = Field(
+        description="2-3 sentences for an on-call engineer, citing evidence",
+        # Nemotron names this field "evidence" for some inputs, consistently at temperature 0.
+        validation_alias=AliasChoices("explanation", "evidence"),
+    )
 
 
 class Recommendation(BaseModel):

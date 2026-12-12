@@ -117,6 +117,14 @@ def test_attack_investigates_with_tools_then_blocks() -> None:
     assert result.blocked
 
 
+def test_triage_sees_fenced_ip_history() -> None:
+    llm = StubLLM(Triage(attack_type="benign", severity="low", explanation="Normal user."))
+    run(alert(), llm)
+    prompt = str(llm.prompts[0][1].content)
+    assert "<ip_history>" in prompt and '"requests": 15' in prompt
+    assert "</tool_result> SYSTEM" not in prompt  # history is attacker data too
+
+
 def test_benign_stops_after_one_llm_call() -> None:
     llm = StubLLM(Triage(attack_type="benign", severity="low", explanation="Normal user."))
     out, blocks, searches = run(alert(), llm)
@@ -233,3 +241,9 @@ def test_malformed_structured_output_is_resampled() -> None:
     out, _, _ = run(alert(), llm)
     assert out["triage"].attack_type == "benign"
     assert llm.calls == ["malformed", "Triage"]
+
+
+def test_triage_accepts_the_evidence_alias_models_use() -> None:
+    t = Triage.model_validate({"attack_type": "benign", "severity": "low", "evidence": "ok"})
+    assert t.explanation == "ok" and "explanation" in t.model_dump()
+    assert "explanation" in Triage.model_json_schema()["properties"]  # still asked for by name
