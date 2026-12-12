@@ -7,6 +7,7 @@ python -m sentinel.detector           # run the streaming worker
 import argparse
 import logging
 import random
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -25,6 +26,9 @@ from sentinel.stream import ALERTS, LOGS, STREAM_MAXLEN
 
 log = logging.getLogger(__name__)
 COOLDOWN = timedelta(minutes=5)  # one alert per IP per window keeps LLM cost bounded
+# Directory traversal, raw or URL-encoded. A single request from a browser agent looks
+# ordinary to the model (path traversal was its weakest class, IP recall 0.90).
+TRAVERSAL = re.compile(r"(\.|%2e){2}([/\\]|%2f|%5c)", re.IGNORECASE)
 
 
 def train(ticks: int = 20_000, seed: int = 0) -> IsolationForest:
@@ -45,8 +49,8 @@ def alerts_for(
 ) -> list[Alert | None]:
     """Stage 1 over a batch of time-ordered events: an Alert per flagged event, else None.
 
-    Two signals: the model, plus a rule for prompt injection, which looks like ordinary
-    browser traffic to the model but must never be missed.
+    Two signals: the model, plus signature rules for prompt injection and directory
+    traversal, which can look like ordinary browser traffic to the model.
     """
     if not events:
         return []
@@ -57,6 +61,8 @@ def alerts_for(
     out: list[Alert | None] = []
     for event, feats, hit, score in zip(events, features, hits, scores, strict=True):
         rules = [f"prompt_injection:{f}" for f in scan(event)]
+        if TRAVERSAL.search(event.path):
+            rules.append("path_traversal:path")
         flagged = bool(hit) or bool(rules)
         out.append(
             Alert(score=float(score), event=event, features=feats, rules=rules) if flagged else None
