@@ -69,7 +69,7 @@ uv run ruff check . && uv run mypy src
 - [x] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
 - [x] Week 4: eval harness (detector, RAG retrieval, injection red-team, agent accuracy) with CI regression gate
 - [x] Week 5a: Prometheus + Grafana metrics, Langfuse tracing, Kubernetes manifests (kind)
-- [x] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions OIDC (validated in CI; first live deploy pending)
+- [x] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions OIDC; deployed live 2026-12-12
 
 ## Evaluation
 
@@ -173,6 +173,18 @@ Postgres with pgvector, SSM secrets, CloudWatch logs, a $5 budget alert and an O
 the GitHub [Deploy](.github/workflows/deploy.yml) workflow. It is built to run for a demo and be
 destroyed: about **$0.09/hour** while up, $0 after `destroy`. Design and trade-offs (no NAT, no
 load balancer, one task): [ADR 0003](docs/adr/0003-aws-deploy.md).
+
+**Deployed live on 2026-12-12** (eu-north-1): `terraform apply` created 19 resources in about
+6 minutes, all six services came up in one Fargate task, and the agent triaged ~10 alerts a
+minute on Nemotron (1-6s each). `terraform destroy` then took it back to $0; total cost was
+under $1 of credit.
+
+The live run found a bug no local run had: redis-py 7+ defaults `socket_timeout` to 5s and the
+agent blocked on its stream for 5s, so the first quiet 5s crashed it. The agent is an essential
+container, so ECS replaced the whole task (new IP, Redis state lost). Blocking reads now use 1s,
+with a test pinned to the client default.
+
+![SentinelAI dashboard running on AWS ECS Fargate](docs/img/aws-dashboard.png)
 
 ```bash
 cd deploy/aws
