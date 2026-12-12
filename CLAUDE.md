@@ -136,8 +136,8 @@ only offline.
      their IP/email in `deploy/aws/terraform.tfvars`, explicit "deploy" go-ahead (~$0.09/h).
      Then apply, push image, open dashboard, screenshot for README, `terraform destroy`.
      Never apply without that go-ahead.
-3. Dependabot (2026-12-12): merged #6, #7, #13, #14, #15, #16 (the gh token can merge
-   workflow PRs now). #2 setup-uv had conflicts: asked `@dependabot rebase`, merge when green.
+3. Dependabot (2026-12-12): merged #2, #6, #7, #13, #14, #15, #16 (the gh token can merge
+   workflow PRs now; a conflicted PR needs `@dependabot recreate`, not `rebase`).
    Skip #11 mcp 2.x (tests fail, needs migration) and #12 python 3.15 (docker build fails).
 4. Open items: detector is single-consumer (shard by IP to scale); Grafana has no panel yet
    for `sentinel_dead_letters_total`.
