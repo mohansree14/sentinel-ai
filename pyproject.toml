@@ -7,7 +7,7 @@ license = "MIT"
 authors = [{ name = "Mohansree Vijayakumar" }]
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.165.0",
     "uvicorn[standard]>=0.54.0",
     "pydantic-settings>=2.16.3",
     "redis>=5.2",
