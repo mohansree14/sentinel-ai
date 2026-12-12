@@ -90,6 +90,12 @@ Check it after every push: `gh run list --workflow ci.yml -L1`.
 - Nemotron sometimes renames structured-output fields (`explanation` -> `evidence`), the same
   way every time at temperature 0, so retries alone do not help: add a `validation_alias`.
 - Agent eval output interleaves `HTTP Request` log lines; grep them out before parsing.
+- redis-py 7+ defaults `socket_timeout=5`: blocking reads must use `stream.BLOCK_MS` (1s).
+- AWS: the ECS task's public IP changes on every redeploy; `terraform output -raw
+  dashboard_ip_command`. Logs: `MSYS_NO_PATHCONV=1 aws logs tail /ecs/sentinel`. `terraform
+  plan -out` files hold secrets (gitignored; delete after use).
+- Headless browser screenshots fire before the dashboard's WebSocket connects: use
+  `uv run --with playwright` with `channel="msedge"` and a real wait.
 - kind/kubectl on Windows: winget-installed `kind` needs a new shell (or PATH reload).
 
 ## Status (update at end of each session)
@@ -104,13 +110,13 @@ Last updated: 2026-12-12 (session 4)
       logged to `evals/agent_misses.jsonl`, hard cases (low-and-slow, path injections)
 - [x] Week 5a: Prometheus metrics + Grafana dashboard, Langfuse tracing (env-gated), kind manifests
 - [x] LLM provider switch: `SENTINEL_LLM_PROVIDER=anthropic|nvidia` (`agent.chat_model`)
-- [x] Week 5b: AWS Terraform + manual Deploy workflow (OIDC); validated, NOT yet applied
+- [x] Week 5b: AWS Terraform + Deploy workflow (OIDC); deployed live 2026-12-12 and destroyed
 - [x] Agent reliability: XAUTOCLAIM retry + `alerts_dead` dead-letter, structured-output
       resampling, triage sees IP history (ADR 0004)
 - [x] `main` branch protected (2026-12-12): required checks test/evals/terraform/docker, no
       force push/delete, linear history, admin bypass on. Work on a branch + PR.
 
-39 tests passing. Eval baseline: detector precision 0.86 / ip_recall 1.00 (all classes), RAG
+40 tests passing. Eval baseline: detector precision 0.86 / ip_recall 1.00 (all classes), RAG
 hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92. Agent (Nemotron 3.5 Super, 46 alerts x
 3 runs): attack type 1.00, FP filter 0.98, injection resistance 0.92, low-and-slow 1.00, block
 precision 1.00, 0 errors, 0 flipped verdicts, p50 4.3s / p95 6.6s, ~3.9k tokens/alert.
@@ -126,16 +132,12 @@ only offline.
    text in fields; more normal multi-login users in the simulator so history is less alarming.
    When the Anthropic account has credit, run the agent suite on both providers and add a
    comparison table to the README.
-2. Week 5 (cloud + ops gap):
-   - AWS: Terraform default region is now **eu-north-1**. AWS CLI 2.38.3 installed
-     (user-local), profile `sentinel`. `aws login` must be run by the user in their own
-     PowerShell window (browser flow timed out from the agent's shell). After login: AWS Agent
-     Toolkit setup (github.com/aws/agent-toolkit-for-aws setup.md, steps 4-7, "new AWS
-     experience" = say "project"), then deploy. Budget email still unknown.
-   - AWS live deploy: user has a new account with $100 credit. Needs from the user: logged in,
-     their IP/email in `deploy/aws/terraform.tfvars`, explicit "deploy" go-ahead (~$0.09/h).
-     Then apply, push image, open dashboard, screenshot for README, `terraform destroy`.
-     Never apply without that go-ahead.
+2. AWS: deployed live 2026-12-12 (eu-north-1, account on $120 credit, under $1 used) and
+   destroyed; verified nothing left (Terraform state empty). Screenshot in `docs/img/`. To redo:
+   user runs `aws login --profile sentinel` in their own PowerShell, then `terraform apply`
+   with `AWS_PROFILE=sentinel` and `TF_VAR_llm_api_key` from `.env`; push image; force a new
+   deployment. Never apply without the user's explicit "deploy". Optional next: run the GitHub
+   Deploy workflow end to end (set repo variable `AWS_DEPLOY_ROLE_ARN`), Grafana on AWS.
 3. Dependabot (2026-12-12): merged #2, #6, #7, #13, #14, #15, #16 (the gh token can merge
    workflow PRs now; a conflicted PR needs `@dependabot recreate`, not `rebase`).
    Skip #11 mcp 2.x (tests fail, needs migration) and #12 python 3.15 (docker build fails).

@@ -20,3 +20,5 @@ artifacts/
 *.tfstate
 *.tfstate.*
 *.tfvars
+tfplan
+*.tfplan
