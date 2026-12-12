@@ -1,6 +1,6 @@
 variable "region" {
   type    = string
-  default = "eu-west-2" # London
+  default = "eu-north-1" # Stockholm
 }
 
 variable "allowed_cidr" {
