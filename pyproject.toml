@@ -22,7 +22,7 @@ dependencies = [
     "langchain-mcp-adapters>=0.1",
     "prometheus-client>=0.21",
     "langfuse>=3",
-    "langchain-openai>=0.3",
+    "langchain-openai>=1.8.5",
 ]
 
 [dependency-groups]
