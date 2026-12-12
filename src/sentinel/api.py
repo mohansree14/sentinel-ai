@@ -10,7 +10,7 @@ from prometheus_client import make_asgi_app
 
 from sentinel import __version__
 from sentinel.config import get_settings
-from sentinel.stream import STREAMS
+from sentinel.stream import BLOCK_MS, STREAMS
 
 DASHBOARD = Path(__file__).parent / "static" / "index.html"
 
@@ -54,7 +54,7 @@ async def ws_streams(ws: WebSocket, streams: str = ",".join(STREAMS), replay: bo
             # redis-py types xread loosely; shape is [(stream, [(id, {field: value})])]
             resp = cast(
                 list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
-                await r.xread(last, block=1000, count=200),  # type: ignore[arg-type]
+                await r.xread(last, block=BLOCK_MS, count=200),  # type: ignore[arg-type]
             )
             for stream, entries in resp:
                 name = stream.decode()

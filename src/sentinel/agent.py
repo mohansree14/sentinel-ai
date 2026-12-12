@@ -37,7 +37,7 @@ from sentinel import metrics
 from sentinel.config import Settings, get_settings
 from sentinel.guard import fence, scan
 from sentinel.models import Alert, Recommendation, Triage, TriagedAlert
-from sentinel.stream import ALERTS, DEAD_LETTERS, STREAM_MAXLEN, TRIAGED
+from sentinel.stream import ALERTS, BLOCK_MS, DEAD_LETTERS, STREAM_MAXLEN, TRIAGED
 
 log = logging.getLogger(__name__)
 GROUP = "agents"
@@ -344,7 +344,7 @@ async def run() -> None:
     while True:
         resp = cast(
             list[tuple[bytes, list[Entry]]],
-            await r.xreadgroup(GROUP, consumer, {ALERTS: ">"}, count=10, block=5000),
+            await r.xreadgroup(GROUP, consumer, {ALERTS: ">"}, count=10, block=BLOCK_MS),
         )
         resp.append((ALERTS.encode(), await reclaim(r, consumer)))
         for group in await r.xinfo_groups(ALERTS):

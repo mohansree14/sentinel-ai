@@ -22,7 +22,7 @@ from sentinel.features import FeatureExtractor, vector
 from sentinel.generator import next_events
 from sentinel.guard import scan
 from sentinel.models import Alert, LogEvent
-from sentinel.stream import ALERTS, LOGS, STREAM_MAXLEN
+from sentinel.stream import ALERTS, BLOCK_MS, LOGS, STREAM_MAXLEN
 
 log = logging.getLogger(__name__)
 COOLDOWN = timedelta(minutes=5)  # one alert per IP per window keeps LLM cost bounded
@@ -129,7 +129,7 @@ def run() -> None:
     while True:
         resp = cast(
             list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
-            r.xread({LOGS: last_id}, block=5000, count=500),
+            r.xread({LOGS: last_id}, block=BLOCK_MS, count=500),
         )
         for _stream, entries in resp:
             last_id = entries[-1][0]
