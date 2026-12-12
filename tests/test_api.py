@@ -2,12 +2,13 @@ import json
 
 import fakeredis
 import pytest
+import redis
 from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 
 from sentinel import api
 from sentinel.models import LogEvent
-from sentinel.stream import LOGS
+from sentinel.stream import BLOCK_MS, LOGS
 
 
 @pytest.fixture
@@ -73,3 +74,9 @@ def test_ws_rejects_unknown_stream(server: fakeredis.FakeServer) -> None:
     ):
         ws.receive_text()
     assert exc.value.code == 1008
+
+
+def test_blocking_reads_return_before_the_client_socket_timeout() -> None:
+    for client in (redis.Redis(), api.aioredis.Redis()):  # constructing does not connect
+        timeout = client.connection_pool.connection_kwargs.get("socket_timeout")
+        assert timeout is None or timeout * 1000 > BLOCK_MS
