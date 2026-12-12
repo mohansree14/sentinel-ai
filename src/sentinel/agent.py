@@ -30,19 +30,22 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
+from pydantic import ValidationError
 from redis.exceptions import ResponseError
 
 from sentinel import metrics
 from sentinel.config import Settings, get_settings
 from sentinel.guard import fence, scan
 from sentinel.models import Alert, Recommendation, Triage, TriagedAlert
-from sentinel.stream import ALERTS, STREAM_MAXLEN, TRIAGED
+from sentinel.stream import ALERTS, DEAD_LETTERS, STREAM_MAXLEN, TRIAGED
 
 log = logging.getLogger(__name__)
 GROUP = "agents"
 MAX_TOOL_STEPS = 3  # bounds latency and cost per alert
 AUTO_BLOCK_SEVERITIES = ("high", "critical")  # runbook policy; medium goes to a human
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
+MAX_DELIVERIES = 3  # attempts per alert before it is dead-lettered
+RETRY_IDLE_MS = 60_000  # a failed (unacked) alert is retried after this long
 
 Search = Callable[[str], Awaitable[list[dict[str, str]]]]
 Block = Callable[[str, str], Awaitable[str]]
@@ -80,8 +83,13 @@ def build_graph(
     llm: BaseChatModel, tools: list[BaseTool], search: Search, block: Block
 ) -> CompiledStateGraph[State]:
     # Function calling: the structured-output mode every supported provider implements.
-    triager = llm.with_structured_output(Triage, method="function_calling")
-    recommender = llm.with_structured_output(Recommendation, method="function_calling")
+    # Models occasionally drop a required field; a fresh sample usually fixes it.
+    def structured(schema: type[Triage | Recommendation]) -> Any:
+        out = llm.with_structured_output(schema, method="function_calling")
+        return out.with_retry(retry_if_exception_type=(ValidationError,), stop_after_attempt=3)
+
+    triager = structured(Triage)
+    recommender = structured(Recommendation)
     investigator = llm.bind_tools(tools)
     tool_node = ToolNode(tools)
 
@@ -251,6 +259,26 @@ def _content(result: Any) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(_text(result)))
 
 
+Entry = tuple[bytes, dict[bytes, bytes]]
+
+
+async def reclaim(r: aioredis.Redis, consumer: str, idle_ms: int = RETRY_IDLE_MS) -> list[Entry]:
+    """Failed alerts stay pending. Claim the ones idle past `idle_ms` (from this or a dead
+    replica) for retry; dead-letter those already tried MAX_DELIVERIES times."""
+    _cursor, claimed, *_ = await r.xautoclaim(ALERTS, GROUP, consumer, idle_ms, count=10)
+    retry = []
+    for entry_id, fields in cast(list[Entry], claimed):
+        pending = await r.xpending_range(ALERTS, GROUP, min=entry_id, max=entry_id, count=1)
+        if cast(int, pending[0]["times_delivered"]) > MAX_DELIVERIES:  # claim counts as one
+            await r.xadd(DEAD_LETTERS, {b"data": fields[b"data"]}, maxlen=STREAM_MAXLEN)
+            await r.xack(ALERTS, GROUP, entry_id)
+            metrics.DEAD_LETTERS.inc()
+            log.error("dead-lettered alert entry %s after %d attempts", entry_id, MAX_DELIVERIES)
+        else:
+            retry.append((entry_id, fields))
+    return retry
+
+
 async def run() -> None:
     settings = get_settings()
     if not os.environ.get(settings.llm_key_var):
@@ -298,9 +326,10 @@ async def run() -> None:
     log.info("agent %s consuming '%s' with %s", consumer, ALERTS, settings.llm_model)
     while True:
         resp = cast(
-            list[tuple[bytes, list[tuple[bytes, dict[bytes, bytes]]]]],
+            list[tuple[bytes, list[Entry]]],
             await r.xreadgroup(GROUP, consumer, {ALERTS: ">"}, count=10, block=5000),
         )
+        resp.append((ALERTS.encode(), await reclaim(r, consumer)))
         for group in await r.xinfo_groups(ALERTS):
             if group["name"] == GROUP.encode():
                 metrics.BACKLOG.labels("pending").set(group["pending"])  # delivered, not acked
@@ -314,8 +343,7 @@ async def run() -> None:
                     out = await graph.ainvoke(
                         {"alert": alert}, config={"callbacks": [usage, *callbacks]}
                     )
-                except Exception:
-                    # ponytail: failed alerts stay pending; add XAUTOCLAIM retry + dead-letter
+                except Exception:  # left pending: `reclaim` retries it, then dead-letters
                     metrics.TRIAGE_FAILURES.inc()
                     log.exception("triage failed for %s", alert.id)
                     continue

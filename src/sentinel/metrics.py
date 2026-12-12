@@ -14,6 +14,7 @@ TRIAGED = Counter(
     "sentinel_triaged_total", "Alerts triaged by the agent", ["attack_type", "severity", "blocked"]
 )
 TRIAGE_FAILURES = Counter("sentinel_triage_failures_total", "Alerts whose triage raised")
+DEAD_LETTERS = Counter("sentinel_dead_letters_total", "Alerts given up on after retries")
 TRIAGE_SECONDS = Histogram(
     "sentinel_triage_seconds",
     "End-to-end agent latency per alert",

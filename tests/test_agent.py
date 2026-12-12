@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any, cast
 
+import fakeredis
 import pytest
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
@@ -10,9 +11,20 @@ from langchain_core.tools import tool
 from pydantic import BaseModel
 
 from sentinel import metrics
-from sentinel.agent import NVIDIA_URL, build_graph, chat_model, record, render, summarise
+from sentinel.agent import (
+    GROUP,
+    MAX_DELIVERIES,
+    NVIDIA_URL,
+    build_graph,
+    chat_model,
+    reclaim,
+    record,
+    render,
+    summarise,
+)
 from sentinel.config import Settings
 from sentinel.models import Alert, LogEvent, Recommendation, Triage
+from sentinel.stream import ALERTS, DEAD_LETTERS
 
 
 class StubLLM:
@@ -182,3 +194,42 @@ def test_nvidia_provider_uses_openai_compatible_endpoint(monkeypatch: pytest.Mon
     assert str(getattr(llm, "openai_api_base", "")) == NVIDIA_URL
     assert settings.llm_model == settings.nvidia_model
     assert settings.llm_key_var == "NVIDIA_API_KEY"
+
+
+def test_failed_alerts_are_retried_then_dead_lettered() -> None:
+    async def scenario() -> tuple[list[int], int, int]:
+        r = fakeredis.FakeAsyncRedis()
+        await r.xgroup_create(ALERTS, GROUP, id="$", mkstream=True)
+        await r.xadd(ALERTS, {"data": b"{}"})
+        await r.xreadgroup(GROUP, "a", {ALERTS: ">"})  # delivered, triage fails, never acked
+        retried = [len(await reclaim(r, "b", idle_ms=0)) for _ in range(MAX_DELIVERIES)]
+        pending = await r.xpending(ALERTS, GROUP)
+        return retried, await r.xlen(DEAD_LETTERS), pending["pending"]
+
+    retried, dead, pending = asyncio.run(scenario())
+    assert retried == [1] * (MAX_DELIVERIES - 1) + [0]  # retried, then given up on
+    assert (dead, pending) == (1, 0)
+
+
+class FlakyLLM(StubLLM):
+    """First structured call drops a required field, as real models sometimes do."""
+
+    def with_structured_output(
+        self, schema: type[BaseModel], **kw: Any
+    ) -> RunnableLambda[Any, BaseModel]:
+        inner = super().with_structured_output(schema, **kw)
+
+        def call(msgs: Any) -> BaseModel:
+            if not self.calls:
+                self.calls.append("malformed")
+                Triage.model_validate({"attack_type": "benign", "severity": "low"})
+            return inner.invoke(msgs)
+
+        return RunnableLambda(call)
+
+
+def test_malformed_structured_output_is_resampled() -> None:
+    llm = FlakyLLM(Triage(attack_type="benign", severity="low", explanation="normal browsing"))
+    out, _, _ = run(alert(), llm)
+    assert out["triage"].attack_type == "benign"
+    assert llm.calls == ["malformed", "Triage"]
