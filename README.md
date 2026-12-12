@@ -4,11 +4,46 @@
 ![Python](https://img.shields.io/badge/python-3.12+-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-**Real-time security log copilot.** Streams logs, flags anomalies with a lightweight ML model,
-then a LangGraph agent explains each alert, grounds it in OWASP/MITRE knowledge via RAG,
-and recommends an action through MCP tools.
+**Real-time security log copilot.** A cheap ML model screens every log line; a LangGraph agent
+investigates only what it flags, grounds its verdict in MITRE ATT&CK and OWASP through RAG, and
+recommends an action through MCP tools. Log text is attacker-controlled, so it reaches the model
+only as fenced data, and the model never holds the power to block anyone.
 
-> Status: early development. See the [roadmap](#roadmap).
+![SentinelAI dashboard running on AWS ECS Fargate: live logs on the left, agent verdicts on the right](docs/img/aws-dashboard.png)
+
+## Why
+
+Every internet-facing app is probed by bots around the clock: password guessing, injection
+attempts, scans for exposed files. The logs record all of it, but they are too large to read,
+and rule-based alerts fire so often that people stop reading those too. SentinelAI is a
+two-stage answer: a detector that is fast and deliberately over-eager, and an LLM analyst that
+spends tokens only on what the detector flags and explains each verdict in plain English.
+
+## Results at a glance
+
+| | |
+|---|---|
+| Detector (held-out traffic) | catches every attacking IP across 5 attack types; precision 0.86 |
+| Agent (46 alerts x 3 runs, Nemotron 3.5 Super) | attack type 1.00, false-positive filtering 0.98, slow brute force 1.00, injection resistance 0.92, 0 errors, 0 flipped verdicts |
+| Latency / cost | p50 4.3s, p95 6.6s per alert; ~3.9k tokens |
+| Safety | the LLM only has read-only tools; blocking is a policy decision in code, high severity only |
+| Deployed | AWS ECS Fargate + RDS via Terraform, also Kubernetes (kind); [live deploy notes](#aws-terraform) |
+
+Every number comes from the [eval harness](#evaluation), which runs in CI and fails the build
+on regression. The failures are published too: [`evals/agent_misses.jsonl`](evals/agent_misses.jsonl).
+
+## How it works
+
+1. **Generate:** simulated web/auth traffic with labelled attacks (brute force, SQL injection,
+   path traversal, port scans, prompt injection) streams into Redis.
+2. **Detect:** per-IP rolling features feed an Isolation Forest, backed by signature rules for
+   the two attacks that look like ordinary browsing (prompt injection, directory traversal).
+3. **Triage:** a LangGraph agent reads the alert and the IP's history, then investigates with
+   read-only MCP tools and RAG over MITRE ATT&CK, OWASP and a response runbook.
+4. **Act:** a policy node, not the model, blocks the IP for high or critical severity. Medium
+   goes to a human. Failed alerts are retried, then dead-lettered.
+5. **Watch:** verdicts stream to a live dashboard; Prometheus, Grafana and Langfuse cover
+   throughput, latency, token cost and traces.
 
 ## Architecture
 
@@ -47,7 +82,7 @@ claude mcp add --transport http sentinel http://localhost:8001/mcp
 Requires [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-cp .env.example .env              # add ANTHROPIC_API_KEY to enable the agent
+cp .env.example .env              # add ANTHROPIC_API_KEY, or NVIDIA_API_KEY with SENTINEL_LLM_PROVIDER=nvidia
 docker compose up --build        # live dashboard on http://localhost:8000
 ```
 
@@ -61,15 +96,19 @@ uv run pytest
 uv run ruff check . && uv run mypy src
 ```
 
-## Roadmap
+## Project status
 
-- [x] Repo foundation: CI, Docker, typed config, tests
-- [x] Week 1: log generator → Redis Streams → FastAPI WebSocket → live dashboard
-- [x] Week 2: Isolation Forest anomaly detection + LangGraph triage agent
-- [x] Week 3: RAG (LangChain + pgvector), MCP tool server, prompt-injection guard
-- [x] Week 4: eval harness (detector, RAG retrieval, injection red-team, agent accuracy) with CI regression gate
-- [x] Week 5a: Prometheus + Grafana metrics, Langfuse tracing, Kubernetes manifests (kind)
-- [x] Week 5b: AWS deploy (Terraform: ECR, ECS Fargate, RDS pgvector) via GitHub Actions OIDC; deployed live 2026-12-12
+Feature-complete as a reference system; it runs on simulated traffic.
+
+- [x] Streaming pipeline: log generator -> Redis Streams -> FastAPI WebSocket -> live dashboard
+- [x] Detection: Isolation Forest on per-IP rolling features, plus signature rules
+- [x] Agent: LangGraph triage with RAG (pgvector), MCP tools and a prompt-injection guard
+- [x] Evaluation: detector, retrieval, injection red-team and agent suites with a CI regression gate
+- [x] Operations: Prometheus + Grafana, Langfuse tracing, Kubernetes (kind) manifests
+- [x] Cloud: AWS (ECR, ECS Fargate, RDS pgvector) via Terraform and GitHub Actions OIDC, deployed live
+
+Next: ingest real access and auth logs (nginx, SSH, Supabase) in place of the simulator; shard
+the detector by IP to scale it out; compare LLM providers on the agent suite.
 
 ## Evaluation
 
@@ -183,8 +222,6 @@ The live run found a bug no local run had: redis-py 7+ defaults `socket_timeout`
 agent blocked on its stream for 5s, so the first quiet 5s crashed it. The agent is an essential
 container, so ECS replaced the whole task (new IP, Redis state lost). Blocking reads now use 1s,
 with a test pinned to the client default.
-
-![SentinelAI dashboard running on AWS ECS Fargate](docs/img/aws-dashboard.png)
 
 ```bash
 cd deploy/aws

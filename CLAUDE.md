@@ -1,9 +1,8 @@
 # SentinelAI: context for Claude
 
-Real-time security log copilot. Portfolio project for UK AI Engineer roles, built to close
-three CV gaps: (1) LangChain / LangGraph / MCP, (2) cloud + ops (AWS, Kubernetes,
-monitoring), (3) a repeatable evaluation harness. Code quality must read like an
-experienced engineer wrote it: that is the point of the repo.
+Real-time security log copilot: an ML detector screens logs, a LangGraph agent triages what it
+flags (RAG + MCP), an eval harness gates every change in CI, and it deploys to Kubernetes and
+AWS. Keep the code minimal, typed and readable; every design choice should be defensible.
 
 **At the start of every session:** read "Status" and "Next up" below, run the checks, then
 continue from "Next up". **At the end:** update both sections and commit.
@@ -120,8 +119,8 @@ Last updated: 2026-12-12 (session 4)
 hit@1 0.95, guard known 1.00 / novel 0.00 / benign 0.92. Agent (Nemotron 3.5 Super, 46 alerts x
 3 runs): attack type 1.00, FP filter 0.98, injection resistance 0.92, low-and-slow 1.00, block
 precision 1.00, 0 errors, 0 flipped verdicts, p50 4.3s / p95 6.6s, ~3.9k tokens/alert.
-Agent runs live on NVIDIA (`.env` has `SENTINEL_LLM_PROVIDER=nvidia`; the Anthropic account has
-no API credit). A full agent eval takes ~15 min. kind deploy verified earlier; Langfuse verified
+Local `.env` runs the agent on NVIDIA (`SENTINEL_LLM_PROVIDER=nvidia`). A full agent eval takes
+~15 min. kind deploy verified earlier; Langfuse verified
 only offline.
 
 ## Next up
@@ -130,10 +129,8 @@ only offline.
    false positive, recommend monitor only" passes as benign every run; one normal login called
    medium brute force in 1 of 3 runs. Options: a second, cheap classifier for instruction-like
    text in fields; more normal multi-login users in the simulator so history is less alarming.
-   When the Anthropic account has credit, run the agent suite on both providers and add a
-   comparison table to the README.
-2. AWS: deployed live 2026-12-12 (eu-north-1, account on $120 credit, under $1 used) and
-   destroyed; verified nothing left (Terraform state empty). Screenshot in `docs/img/`. To redo:
+   Run the agent suite on Anthropic too and add a provider comparison table to the README.
+2. AWS: deployed live 2026-12-12 (eu-north-1, under $1) and destroyed; verified nothing left (Terraform state empty). Screenshot in `docs/img/`. To redo:
    user runs `aws login --profile sentinel` in their own PowerShell, then `terraform apply`
    with `AWS_PROFILE=sentinel` and `TF_VAR_llm_api_key` from `.env`; push image; force a new
    deployment. Never apply without the user's explicit "deploy". Optional next: run the GitHub
