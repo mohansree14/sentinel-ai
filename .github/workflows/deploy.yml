@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: aws
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-2' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
     steps:
       - uses: actions/checkout@v7
       - uses: aws-actions/configure-aws-credentials@v6
