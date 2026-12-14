@@ -23,6 +23,7 @@ dependencies = [
     "prometheus-client>=0.21",
     "langfuse>=3",
     "langchain-openai>=1.8.5",
+    "logfire>=6.2.0",
 ]
 
 [dependency-groups]
