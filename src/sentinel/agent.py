@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, NotRequired, TypedDict, cast
 
+import logfire
 import redis.asyncio as aioredis
 from langchain_core.callbacks import BaseCallbackHandler, UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
@@ -250,6 +251,40 @@ def tracing() -> list[BaseCallbackHandler]:
     return [CallbackHandler()]
 
 
+def observe(settings: Settings) -> None:
+    """Logfire traces each alert (LLM calls, MCP tool calls, verdict) when LOGFIRE_TOKEN is set.
+
+    Without the token nothing is exported, so spans cost almost nothing locally and in CI.
+    LangChain calls the provider SDKs underneath, so instrumenting those captures every LLM call.
+    """
+    logfire.configure(
+        service_name="sentinel-agent",
+        environment=settings.env,
+        send_to_logfire="if-token-present",
+        console=False,
+    )
+    logfire.instrument_mcp()
+    if settings.llm_provider == "nvidia":
+        logfire.instrument_openai()  # NIM is called through the OpenAI SDK
+    else:
+        logfire.instrument_anthropic()
+
+
+def verdict_attributes(result: TriagedAlert, usage: UsageMetadataCallbackHandler) -> dict[str, Any]:
+    """What an analyst filters traces by: the verdict, whether we blocked, and the cost."""
+    t = result.triage
+    return {
+        "attack_type": t.attack_type,
+        "severity": t.severity,
+        "blocked": result.blocked,
+        "tools_used": result.tools_used,
+        "references": result.references,
+        "model": result.model,
+        "input_tokens": sum(u.get("input_tokens", 0) for u in usage.usage_metadata.values()),
+        "output_tokens": sum(u.get("output_tokens", 0) for u in usage.usage_metadata.values()),
+    }
+
+
 def record(result: TriagedAlert, usage: UsageMetadataCallbackHandler) -> None:
     t = result.triage
     metrics.TRIAGED.labels(t.attack_type, t.severity, str(result.blocked).lower()).inc()
@@ -339,6 +374,7 @@ async def run() -> None:
     # Consumer group: run N agent replicas and Redis splits alerts between them.
     consumer = socket.gethostname()
     callbacks = tracing()
+    observe(settings)
     metrics.serve()
     log.info("agent %s consuming '%s' with %s", consumer, ALERTS, settings.llm_model)
     while True:
@@ -357,15 +393,24 @@ async def run() -> None:
                 usage = UsageMetadataCallbackHandler()
                 start = time.perf_counter()
                 try:
-                    out = await graph.ainvoke(
-                        {"alert": alert}, config={"callbacks": [usage, *callbacks]}
-                    )
+                    with logfire.span(
+                        "triage {alert_id}",
+                        alert_id=alert.id,
+                        source_ip=alert.event.source_ip,
+                        path=alert.event.path,
+                        rules=alert.rules,
+                        score=alert.score,
+                    ) as span:
+                        out = await graph.ainvoke(
+                            {"alert": alert}, config={"callbacks": [usage, *callbacks]}
+                        )
+                        ms = int((time.perf_counter() - start) * 1000)
+                        result = summarise(alert, out, settings.llm_model, ms)
+                        span.set_attributes(verdict_attributes(result, usage))
                 except Exception:  # left pending: `reclaim` retries it, then dead-letters
                     metrics.TRIAGE_FAILURES.inc()
                     log.exception("triage failed for %s", alert.id)
                     continue
-                ms = int((time.perf_counter() - start) * 1000)
-                result = summarise(alert, out, settings.llm_model, ms)
                 await r.xadd(TRIAGED, {"data": result.model_dump_json()}, maxlen=STREAM_MAXLEN)
                 await r.xack(ALERTS, GROUP, entry_id)
                 record(result, usage)

@@ -26,6 +26,7 @@ agent <-> mcp_server (FastMCP :8001) <-> Redis (ip_activity, blocklist) + pgvect
 | `src/sentinel/rag.py` | `knowledge/*.md` -> section chunks -> fastembed bge-small -> pgvector |
 | `src/sentinel/mcp_server.py` | Tools: `ip_activity`, `search_knowledge` (read), `block_ip` (write) |
 | `src/sentinel/api.py` | FastAPI: `/health`, `/` dashboard, `/ws?streams=logs,alerts,triaged&replay=` |
+| `agent.observe` | Logfire: span per alert with verdict attrs + LLM/MCP calls (needs `LOGFIRE_TOKEN`) |
 | `src/sentinel/metrics.py` | Prometheus metrics; workers serve :9100, API mounts `/metrics/` |
 | `deploy/monitoring/` | Prometheus scrape config, Grafana provisioning + `sentinel.json` dashboard |
 | `deploy/aws/` | Terraform: ECR, ECS Fargate (one task, all containers), RDS pgvector, SSM, budget, OIDC deploy role (ADR 0003) |

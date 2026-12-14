@@ -42,8 +42,8 @@ on regression. The failures are published too: [`evals/agent_misses.jsonl`](eval
    read-only MCP tools and RAG over MITRE ATT&CK, OWASP and a response runbook.
 4. **Act:** a policy node, not the model, blocks the IP for high or critical severity. Medium
    goes to a human. Failed alerts are retried, then dead-lettered.
-5. **Watch:** verdicts stream to a live dashboard; Prometheus, Grafana and Langfuse cover
-   throughput, latency, token cost and traces.
+5. **Watch:** verdicts stream to a live dashboard; Prometheus, Grafana, Logfire and
+   Langfuse cover throughput, latency, token cost and traces.
 
 ## Architecture
 
@@ -57,7 +57,7 @@ flowchart LR
     M <--> R
     L -- verdicts --> R
     R --> W[FastAPI WebSocket] --> D[Live dashboard]
-    L -.traces.-> F[Langfuse]
+    L -.traces.-> F[Logfire / Langfuse]
     A & L -.metrics.-> PR[Prometheus / Grafana]
 ```
 
@@ -183,6 +183,12 @@ A failed alert stays pending in the consumer group. After 60s idle any agent rep
 **LLM tracing:** set `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST` in `.env`
 and every graph run (prompts, tool calls, structured outputs, tokens) is traced in
 [Langfuse](https://langfuse.com). Without the keys tracing is off.
+
+**Agent traces in Logfire:** set `LOGFIRE_TOKEN` in `.env` and each alert becomes one
+[Logfire](https://logfire.pydantic.dev) trace: a `triage <alert id>` span tagged with the source
+IP, rules and the verdict (attack type, severity, blocked, tools used, token counts), with the
+LLM calls and MCP tool calls nested under it. Query it with SQL, for example every blocked IP
+and its token cost. Without the token nothing is exported.
 
 ## Kubernetes (kind)
 

@@ -21,6 +21,7 @@ from sentinel.agent import (
     record,
     render,
     summarise,
+    verdict_attributes,
 )
 from sentinel.config import Settings
 from sentinel.models import Alert, LogEvent, Recommendation, Triage
@@ -115,6 +116,20 @@ def test_attack_investigates_with_tools_then_blocks() -> None:
     assert result.tools_used == ["ip_activity"]
     assert result.references == ["mitre-t1110-brute-force#1"]
     assert result.blocked
+
+
+def test_verdict_attributes_sum_tokens_across_models() -> None:
+    llm = StubLLM(HIGH, BLOCK, replies=[AIMessage("Done.")])
+    out, _, _ = run(alert(), llm)
+    usage = UsageMetadataCallbackHandler()
+    usage.usage_metadata = {
+        "a": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
+        "b": {"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
+    }
+    attrs = verdict_attributes(summarise(alert(), out, "stub", 1), usage)
+    assert attrs["attack_type"] == "brute_force" and attrs["severity"] == "high"
+    assert attrs["blocked"] is True
+    assert (attrs["input_tokens"], attrs["output_tokens"]) == (105, 12)
 
 
 def test_triage_sees_fenced_ip_history() -> None:
