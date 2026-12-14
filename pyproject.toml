@@ -21,7 +21,7 @@ dependencies = [
     "mcp>=1.2",
     "langchain-mcp-adapters>=0.1",
     "prometheus-client>=0.21",
-    "langfuse>=3",
+    "langfuse>=5.3.0",
     "langchain-openai>=1.8.5",
     "logfire>=6.2.0",
 ]
